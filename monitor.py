@@ -351,6 +351,7 @@ def build_message(
     stats: dict[str, Any],
     market_offers: list[dict[str, Any]],
 ) -> tuple[str, str, str]:
+    preview_mode = os.getenv("FORCE_MARKET_REPORT", "").lower() == "true"
     if alerts:
         subject = f"QUSD: {len(alerts)} oferta(s) dentro de tu límite de compra"
         status_title = "¡Hay ofertas para revisar!"
@@ -380,8 +381,10 @@ def build_message(
         status_color = "#fff5df"
         status_ink = "#76500c"
 
+    if preview_mode:
+        subject = "Prueba de formato · datos actuales del mercado QUSD/CUP"
     text = [
-        "INFORME RÁPIDO · MERCADO QUSD/CUP",
+        "MUESTRA DEL CORREO · DATOS REALES DEL MERCADO" if preview_mode else "INFORME RÁPIDO · MERCADO QUSD/CUP",
         "",
         status_title,
         status_text,
@@ -516,7 +519,11 @@ def build_message(
         "<tr><td style='padding:20px 18px 10px;'>"
         "<div style='font-size:11px;letter-spacing:1px;color:#55708d;font-weight:700;'>TIENDA EL CASTILLO · ALERTAS DE MERCADO</div>"
         "<h2 style='margin:7px 0 15px;font-size:22px;line-height:1.25;color:#183b63;'>Informe rápido QUSD/CUP</h2>"
-        f"<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='background:{status_color};border-radius:10px;'><tr><td style='padding:13px 14px;'>"
+        + (
+            "<div style='margin:0 0 12px;padding:8px 10px;background:#eaf1f8;color:#315475;border-radius:8px;font-size:12px;font-weight:700;'>MUESTRA · Datos consultados ahora mismo; no es una alerta de compra.</div>"
+            if preview_mode else ""
+        )
+        + f"<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='background:{status_color};border-radius:10px;'><tr><td style='padding:13px 14px;'>"
         f"<div style='font-size:16px;font-weight:800;color:{status_ink};'>{html.escape(status_title)}</div>"
         f"<div style='font-size:14px;line-height:1.45;color:{status_ink};margin-top:5px;'>{html.escape(status_text)}</div>"
         "</td></tr></table>"
@@ -596,7 +603,8 @@ def main() -> None:
     state, sha = load_state(github_token)
     known = state.setdefault("offers", {})
     alerts = [offer for offer in eligible if should_alert(offer, known.get(offer["uuid"]))]
-    send_daily_digest = daily_digest_due(state)
+    force_market_report = os.getenv("FORCE_MARKET_REPORT", "").lower() == "true"
+    send_daily_digest = daily_digest_due(state) or force_market_report
 
     print(
         f"Ofertas leídas: {len(all_offers)} | "
