@@ -13,7 +13,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
@@ -304,10 +304,15 @@ def should_alert(offer: dict[str, Any], old: dict[str, Any] | None) -> bool:
 
 
 def build_message(alerts: list[dict[str, Any]], stats: dict[str, Any]) -> tuple[str, str, str]:
-    subject = f"QvaPay: {len(alerts)} oferta(s) QUSD ≤ {money(PRICE_LIMIT, 0)} CUP y ≥ {money(MIN_AVAILABLE, 0)} QUSD"
+    if alerts:
+        subject = f"Alerta QUSD: {len(alerts)} oferta(s) ≤ {money(PRICE_LIMIT, 0)} CUP"
+        heading = "ALERTAS DE COMPRA QUSD/CUP"
+    else:
+        subject = "Resumen diario del mercado QUSD/CUP"
+        heading = "RESUMEN DIARIO DEL MERCADO QUSD/CUP"
     text = [
-        "ALERTAS DE COMPRA QUSD/CUP",
-        f"Filtro: máximo {money(PRICE_LIMIT, 0)} CUP por QUSD y mínimo {money(MIN_AVAILABLE, 0)} QUSD disponibles en una oferta.",
+        heading,
+        f"Filtro de alertas: máximo {money(PRICE_LIMIT, 0)} CUP por QUSD y mínimo {money(MIN_AVAILABLE, 0)} QUSD disponibles en una oferta.",
         "",
         "RESUMEN DE TODO EL MERCADO DE VENTA QUSD EN CUP",
     ]
@@ -328,6 +333,11 @@ def build_message(alerts: list[dict[str, Any]], stats: dict[str, Any]) -> tuple[
     else:
         text.append("No se encontraron ofertas públicas abiertas de venta QUSD por transferencia CUP.")
     text += ["", "OFERTAS QUE CUMPLEN TUS CONDICIONES:"]
+    if not alerts:
+        text.append(
+            f"No hay ofertas que cumplan simultáneamente el límite de {money(PRICE_LIMIT, 0)} CUP/QUSD "
+            f"y la disponibilidad mínima de {money(MIN_AVAILABLE, 0)} QUSD."
+        )
 
     html_rows = []
     for offer in alerts:
@@ -385,7 +395,7 @@ def build_message(alerts: list[dict[str, Any]], stats: dict[str, Any]) -> tuple[
             f"<p>Todos los tramos (redondeados a 25 CUP):</p><ul>{bucket_html}</ul>"
         )
     html_body = (
-        "<h2>Alertas de compra QUSD/CUP</h2>"
+        f"<h2>{html.escape(heading)}</h2>"
         f"<p>Filtro: hasta <b>{money(PRICE_LIMIT, 0)} CUP/QUSD</b> y al menos "
         f"<b>{money(MIN_AVAILABLE, 0)} QUSD disponibles</b> por oferta.</p>"
         "<h3>Resumen de todas las ofertas abiertas de venta QUSD en CUP</h3>"
@@ -417,6 +427,19 @@ def send_email(api_key: str, recipient: str, subject: str, text: str, html_body:
     })
 
 
+def daily_digest_due(state: dict[str, Any]) -> bool:
+    last_sent = state.get("last_market_digest_at")
+    if not last_sent:
+        return True
+    try:
+        last_dt = datetime.fromisoformat(str(last_sent).replace("Z", "+00:00"))
+        if last_dt.tzinfo is None:
+            last_dt = last_dt.replace(tzinfo=timezone.utc)
+        return datetime.now(timezone.utc) - last_dt >= timedelta(hours=24)
+    except (TypeError, ValueError):
+        return True
+
+
 def main() -> None:
     resend_key = os.getenv("RESEND_API_KEY", "").strip()
     recipient = os.getenv("ALERT_EMAIL", "").strip()
@@ -439,25 +462,32 @@ def main() -> None:
     all_offers = [o for o in (normalize(row) for row in raw_rows) if o and o["uuid"]]
     stats = market_statistics(all_offers)
 
+    price_matches = [offer for offer in all_offers if offer["price"] <= PRICE_LIMIT]
+    quantity_matches = [offer for offer in all_offers if offer["available"] >= MIN_AVAILABLE]
     eligible = [offer for offer in all_offers if meets_buy_filter(offer)]
     eligible.sort(key=lambda offer: (offer["price"], -offer["available"]))
 
     state, sha = load_state(github_token)
     known = state.setdefault("offers", {})
     alerts = [offer for offer in eligible if should_alert(offer, known.get(offer["uuid"]))]
+    send_daily_digest = daily_digest_due(state)
 
     print(
         f"Ofertas leídas: {len(all_offers)} | "
-        f"mercado: {stats.get('count', 0)} | "
-        f"cumplen filtros: {len(eligible)} | alertas nuevas/actualizadas: {len(alerts)}"
+        f"precio ≤ {money(PRICE_LIMIT, 0)}: {len(price_matches)} | "
+        f"disponibilidad ≥ {money(MIN_AVAILABLE, 0)}: {len(quantity_matches)} | "
+        f"cumplen ambos filtros: {len(eligible)} | "
+        f"alertas nuevas/actualizadas: {len(alerts)} | "
+        f"resumen diario debido: {send_daily_digest}"
     )
-    if not alerts:
+    if not alerts and not send_daily_digest:
         return
 
     subject, text_body, html_body = build_message(alerts, stats)
     send_email(resend_key, recipient, subject, text_body, html_body)
 
     stamp = now_utc()
+    state["last_market_digest_at"] = stamp
     for offer in alerts:
         known[offer["uuid"]] = {
             "price": str(offer["price"].quantize(Decimal("0.01"))),
