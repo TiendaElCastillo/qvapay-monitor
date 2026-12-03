@@ -383,7 +383,7 @@ def build_message(
     text = [
         "INFORME RÁPIDO · MERCADO QUSD/CUP",
         "",
-        status_title.upper(),
+        status_title,
         status_text,
         "",
     ]
@@ -537,7 +537,7 @@ def build_message(
         "<b>Importante:</b> los márgenes son brutos, sin comisiones. El monitor solo observa: no compra, paga, vende ni mueve dinero. Verifica siempre la oferta en QvaPay."
         "</div></td></tr></table></body></html>"
     )
-    return subject, "\\n".join(text), html_body
+    return subject, "\n".join(text), html_body
 
 def send_email(api_key: str, recipient: str, subject: str, text: str, html_body: str) -> None:
     request_json(RESEND_API, {
