@@ -84,6 +84,30 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(stats["median"], Decimal("1135"))
         self.assertEqual(stats["mean_rounded"], Decimal("1140"))
 
+    def test_mobile_summary_has_clear_status_and_no_wide_table(self):
+        offers = [
+            monitor.normalize(sample_offer(amount="5", receive="5675", available="5")),
+            monitor.normalize(sample_offer(amount="10", receive="11500", available="10")),
+        ]
+        stats = monitor.market_statistics(offers)
+        subject, plain, body = monitor.build_message([], stats, offers)
+        self.assertEqual(subject, "QUSD/CUP: resumen diario del mercado")
+        self.assertIn("Por ahora, toca esperar", plain)
+        self.assertIn("La más barata está en 1.135 CUP/QUSD", plain)
+        self.assertIn("Informe rápido QUSD/CUP", body)
+        self.assertIn("Precio típico", body)
+        self.assertIn("Las tres más baratas", body)
+        self.assertNotIn("100 QUSD", body)
+
+    def test_opportunity_email_shows_seller_signal_and_total_cost(self):
+        offer = monitor.normalize(sample_offer())
+        stats = monitor.market_statistics([offer])
+        subject, plain, body = monitor.build_message([offer], stats, [offer])
+        self.assertIn("oferta(s) dentro de tu límite", subject)
+        self.assertIn("Buenas señales públicas", plain)
+        self.assertIn("Coste aproximado para comprar toda la cantidad", plain)
+        self.assertIn("Señales públicas", body)
+
     @patch.object(monitor.time, "sleep")
     @patch.object(monitor, "request_json")
     def test_reads_every_pagination_page(self, mock_request, _sleep):
