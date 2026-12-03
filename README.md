@@ -2,6 +2,9 @@
 
 Monitor **solo de lectura** para avisar por correo de las ofertas de venta de QUSD pagaderas en CUP (`type=sell`, `coin=BANK_CUP`).
 
+## Formato del correo
+El correo prioriza una conclusión fácil de leer, cuatro cifras de mercado, una tabla compacta de precios redondeados, las tres ofertas más baratas como referencia y el detalle de ofertas que sí cumplen los filtros. Está diseñado para pantallas de móvil y evita una tabla ancha.
+
 ## Filtros de alerta
 - Precio máximo: **1.125 CUP por QUSD**.
 - Cantidad disponible mínima por oferta: **5 QUSD**.
