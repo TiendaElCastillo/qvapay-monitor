@@ -303,118 +303,241 @@ def should_alert(offer: dict[str, Any], old: dict[str, Any] | None) -> bool:
     return price_better or quantity_increased
 
 
-def build_message(alerts: list[dict[str, Any]], stats: dict[str, Any]) -> tuple[str, str, str]:
-    if alerts:
-        subject = f"Alerta QUSD: {len(alerts)} oferta(s) ≤ {money(PRICE_LIMIT, 0)} CUP"
-        heading = "ALERTAS DE COMPRA QUSD/CUP"
-    else:
-        subject = "Resumen diario del mercado QUSD/CUP"
-        heading = "RESUMEN DIARIO DEL MERCADO QUSD/CUP"
-    text = [
-        heading,
-        f"Filtro de alertas: máximo {money(PRICE_LIMIT, 0)} CUP por QUSD y mínimo {money(MIN_AVAILABLE, 0)} QUSD disponibles en una oferta.",
-        "",
-        "RESUMEN DE TODO EL MERCADO DE VENTA QUSD EN CUP",
+def short_trust_label(offer: dict[str, Any]) -> str:
+    label, _ = seller_assessment(offer)
+    if label == "BUENAS SEÑALES PÚBLICAS":
+        return "Buenas señales públicas"
+    if label == "SEÑALES INTERMEDIAS":
+        return "Señales parciales"
+    return "Historial insuficiente: precaución"
+
+
+def seller_line(offer: dict[str, Any]) -> str:
+    rating = offer.get("rating")
+    rating_count = int(offer.get("rating_count") or 0)
+    rating_part = (
+        f"{rating.quantize(Decimal('0.1'))}/5 · {rating_count} valoraciones"
+        if rating is not None and rating_count else "Sin valoraciones públicas"
+    )
+    checks = []
+    if offer.get("kyc"):
+        checks.append("KYC")
+    if offer.get("phone_verified"):
+        checks.append("teléfono")
+    if offer.get("telegram_verified"):
+        checks.append("Telegram")
+    check_part = "Verificados: " + ", ".join(checks) if checks else "Verificaciones no confirmadas"
+    return f"{rating_part} · {int(offer.get('completed_trades') or 0)} operaciones · {check_part}"
+
+
+def offer_details_text(offer: dict[str, Any]) -> list[str]:
+    label = short_trust_label(offer)
+    price = offer["price"]
+    available = offer["available"]
+    cost_all = price * available
+    lines = [
+        f"Vendedor: {offer['username']}",
+        f"Precio: {money(price, 0)} CUP/QUSD · Disponible: {money(available, 2)} QUSD",
+        f"Coste aproximado para comprar toda la cantidad: {money(cost_all)} CUP",
+        f"Perfil: {label} · {seller_line(offer)}",
     ]
-    if stats["count"]:
+    if offer["kind"] == "flexible" and offer.get("order_min") is not None:
+        lines.append(f"Pedido mínimo indicado: {money(offer['order_min'], 2)} QUSD")
+    return lines
+
+
+def build_message(
+    alerts: list[dict[str, Any]],
+    stats: dict[str, Any],
+    market_offers: list[dict[str, Any]],
+) -> tuple[str, str, str]:
+    if alerts:
+        subject = f"QUSD: {len(alerts)} oferta(s) dentro de tu límite de compra"
+        status_title = "¡Hay ofertas para revisar!"
+        status_text = (
+            f"Encontré {len(alerts)} oferta(s) nuevas o mejoradas a "
+            f"{money(PRICE_LIMIT, 0)} CUP/QUSD o menos, con al menos "
+            f"{money(MIN_AVAILABLE, 0)} QUSD disponibles."
+        )
+        status_color = "#e8f5ed"
+        status_ink = "#175b35"
+    elif stats.get("count"):
+        lowest = stats["min"]
+        gap = max(Decimal("0"), lowest - PRICE_LIMIT)
+        subject = "QUSD/CUP: resumen diario del mercado"
+        status_title = "Por ahora, toca esperar"
+        status_text = (
+            f"No hay ofertas que cumplan tus dos condiciones. "
+            f"La más barata está en {money(lowest, 0)} CUP/QUSD, "
+            f"{money(gap, 0)} CUP por encima de tu límite."
+        )
+        status_color = "#fff5df"
+        status_ink = "#76500c"
+    else:
+        subject = "QUSD/CUP: resumen diario del mercado"
+        status_title = "No hay ofertas visibles"
+        status_text = "QvaPay no devolvió ofertas abiertas de venta QUSD en CUP en esta revisión."
+        status_color = "#fff5df"
+        status_ink = "#76500c"
+
+    text = [
+        "INFORME RÁPIDO · MERCADO QUSD/CUP",
+        "",
+        status_title.upper(),
+        status_text,
+        "",
+    ]
+
+    if stats.get("count"):
         text += [
-            f"Ofertas abiertas revisadas: {stats['count']}",
-            f"Precio más bajo / más alto: {money(stats['min'])} / {money(stats['max'])} CUP/QUSD",
-            f"Promedio simple: {money(stats['mean'])} (aprox. {money(stats['mean_rounded'], 0)}) CUP/QUSD",
-            f"Mediana: {money(stats['median'])} (aprox. {money(stats['median_rounded'], 0)}) CUP/QUSD",
-            f"Promedio ponderado por QUSD disponible: {money(stats['weighted'])} (aprox. {money(stats['weighted_rounded'], 0)}) CUP/QUSD",
-            "Todos los tramos (redondeados a 25 CUP):",
+            "EL MERCADO EN 4 DATOS",
+            f"Ofertas abiertas: {stats['count']}",
+            f"Más barata: {money(stats['min'], 0)} CUP/QUSD",
+            f"Precio típico (mediana): {money(stats['median_rounded'], 0)} CUP/QUSD",
+            f"Precio ponderado por cantidad: {money(stats['weighted_rounded'], 0)} CUP/QUSD",
+            "",
+            "PRECIOS PUBLICADOS (REDONDEADOS A 25 CUP)",
         ]
         for band in stats["buckets"]:
             text.append(
-                f"  {money(band['price'], 0)} CUP: {band['count']} ofertas, "
-                f"{money(band['available'])} QUSD disponibles"
+                f"{money(band['price'], 0)} CUP · {band['count']} ofertas · "
+                f"{money(band['available'], 0)} QUSD"
             )
     else:
-        text.append("No se encontraron ofertas públicas abiertas de venta QUSD por transferencia CUP.")
-    text += ["", "OFERTAS QUE CUMPLEN TUS CONDICIONES:"]
-    if not alerts:
-        text.append(
-            f"No hay ofertas que cumplan simultáneamente el límite de {money(PRICE_LIMIT, 0)} CUP/QUSD "
-            f"y la disponibilidad mínima de {money(MIN_AVAILABLE, 0)} QUSD."
-        )
+        text.append("No hay datos suficientes para calcular los precios del mercado.")
 
-    html_rows = []
-    for offer in alerts:
-        price = offer["price"]
-        qty = offer["available"]
-        cost = price * qty
-        label, trust_detail = seller_assessment(offer)
-        gross_1220 = (Decimal("1220") - price) * qty
-        gross_1250 = (Decimal("1250") - price) * qty
-        min_max = ""
-        if offer["kind"] == "flexible":
-            min_max = (
-                f"; mínimo por orden: {money(offer['order_min'] or Decimal('0'))} QUSD"
-                f"; máximo: {money(offer['order_max'] or Decimal('0'))} QUSD"
+    # Las tres ofertas más baratas sirven como referencia, aunque no cumplan el filtro de compra.
+    cheapest = sorted(market_offers, key=lambda offer: (offer["price"], -offer["available"]))[:3]
+    if cheapest:
+        text += ["", "LAS 3 OFERTAS MÁS BARATAS (SOLO REFERENCIA)"]
+        for offer in cheapest:
+            text += ["", *offer_details_text(offer)]
+
+    if alerts:
+        text += ["", "OPORTUNIDADES QUE CUMPLEN TUS CONDICIONES"]
+        for index, offer in enumerate(alerts, start=1):
+            text += ["", f"OPORTUNIDAD {index}", *offer_details_text(offer)]
+            gross_1220 = (Decimal("1220") - offer["price"]) * offer["available"]
+            gross_1250 = (Decimal("1250") - offer["price"]) * offer["available"]
+            text.append(
+                f"Margen bruto hipotético al vender todo a 1.220/1.250: "
+                f"{money(gross_1220)} / {money(gross_1250)} CUP"
             )
+    else:
         text += [
             "",
-            f"Vendedor: {offer['username']}",
-            f"Precio: {money(price)} CUP/QUSD | Disponible: {money(qty)} QUSD ({offer['kind']}{min_max})",
-            f"Coste de toda la cantidad: {money(cost)} CUP",
-            f"Evaluación orientativa: {label}",
-            f"Datos públicos: {trust_detail}",
-            f"Margen bruto hipotético a 1.220 / 1.250 CUP: {money(gross_1220)} / {money(gross_1250)} CUP",
-            f"UUID: {offer['uuid']}",
+            "¿QUÉ SIGNIFICA?",
+            f"Tu filtro sigue en máximo {money(PRICE_LIMIT, 0)} CUP por QUSD "
+            f"y mínimo {money(MIN_AVAILABLE, 0)} QUSD disponibles por oferta.",
+            "No necesitas hacer nada ahora; espera a que aparezca una oferta que cumpla ambas condiciones.",
         ]
-        html_rows.append(
-            "<tr>"
-            f"<td>{html.escape(offer['username'])}</td>"
-            f"<td>{money(price)}</td><td>{money(qty)}</td><td>{money(cost)}</td>"
-            f"<td><b>{html.escape(label)}</b><br>{html.escape(trust_detail)}</td>"
-            f"<td>{money(gross_1220)} / {money(gross_1250)} CUP</td>"
-            f"<td>{html.escape(offer['uuid'])}</td></tr>"
-        )
 
     text += [
         "",
-        "La evaluación del vendedor es una orientación basada en KYC, verificaciones, valoraciones y operaciones visibles en QvaPay; no garantiza honestidad ni que la operación vaya a completarse.",
-        "El margen de reventa es bruto, no descuenta comisiones ni otros gastos y no garantiza que exista comprador a esos precios.",
-        "El monitor solo consulta y avisa. No compra, vende, toma ofertas, retira ni mueve fondos.",
-        "Comprueba siempre que la oferta siga abierta y verifica el pago directamente en tu cuenta antes de entregar o liberar dinero.",
+        "SEGURIDAD",
+        "La valoración del vendedor es orientativa y usa solo datos públicos de QvaPay; no garantiza honestidad ni que complete la operación.",
+        "Los márgenes son brutos: no descuentan comisiones ni garantizan que puedas revender a esos precios.",
+        "Este monitor solo consulta y avisa. No compra, paga, vende ni mueve fondos.",
+        "Comprueba siempre que la oferta siga abierta y revisa las condiciones directamente en QvaPay.",
     ]
 
-    market_html = "<p>No hay ofertas visibles.</p>"
-    if stats["count"]:
-        bucket_html = "".join(
-            f"<li>{money(b['price'], 0)} CUP: {b['count']} ofertas; {money(b['available'])} QUSD disponibles</li>"
-            for b in stats["buckets"]
-        )
-        market_html = (
-            f"<p><b>{stats['count']}</b> ofertas abiertas revisadas.<br>"
-            f"Mínimo/máximo: {money(stats['min'])}/{money(stats['max'])} CUP/QUSD.<br>"
-            f"Promedio simple: {money(stats['mean'])} (redondeado: <b>{money(stats['mean_rounded'], 0)}</b>).<br>"
-            f"Mediana: {money(stats['median'])} (redondeada: <b>{money(stats['median_rounded'], 0)}</b>).<br>"
-            f"Promedio ponderado: {money(stats['weighted'])} (redondeado: <b>{money(stats['weighted_rounded'], 0)}</b>).</p>"
-            f"<p>Todos los tramos (redondeados a 25 CUP):</p><ul>{bucket_html}</ul>"
-        )
-    html_body = (
-        f"<h2>{html.escape(heading)}</h2>"
-        f"<p>Filtro: hasta <b>{money(PRICE_LIMIT, 0)} CUP/QUSD</b> y al menos "
-        f"<b>{money(MIN_AVAILABLE, 0)} QUSD disponibles</b> por oferta.</p>"
-        "<h3>Resumen de todas las ofertas abiertas de venta QUSD en CUP</h3>"
-        f"{market_html}"
-        "<h3>Ofertas que cumplen las condiciones</h3>"
-        "<table border='1' cellpadding='7' cellspacing='0'><thead><tr>"
-        "<th>Vendedor</th><th>CUP/QUSD</th><th>QUSD disponibles</th><th>Coste total</th>"
-        "<th>Señales públicas del vendedor</th><th>Margen bruto hipotético 1.220/1.250</th><th>UUID</th>"
-        "</tr></thead><tbody>" + (
-            "".join(html_rows) if html_rows else
-            "<tr><td colspan='7'>No hay ofertas que cumplan simultáneamente los dos filtros actuales.</td></tr>"
-        ) + "</tbody></table>"
-        "<p>La evaluación del vendedor es orientativa; no garantiza honestidad ni resultado. "
-        "El margen es bruto y no descuenta comisiones ni garantiza comprador.</p>"
-        "<p>Este monitor solo consulta y avisa. No compra, vende, toma ofertas ni mueve fondos. "
-        "Verifica siempre la oferta directamente en QvaPay.</p>"
-    )
-    return subject, "\n".join(text), html_body
+    # Tabla compacta de precios, diseñada para leerse bien en la pantalla del móvil.
+    bucket_rows = "".join(
+        "<tr>"
+        f"<td style='padding:7px 5px;border-bottom:1px solid #e5eaf0;font-weight:700;'>{money(b['price'], 0)} CUP</td>"
+        f"<td style='padding:7px 5px;border-bottom:1px solid #e5eaf0;text-align:center;'>{b['count']}</td>"
+        f"<td style='padding:7px 5px;border-bottom:1px solid #e5eaf0;text-align:right;'>{money(b['available'], 0)} QUSD</td>"
+        "</tr>"
+        for b in stats.get("buckets", [])
+    ) or "<tr><td colspan='3' style='padding:8px;'>Sin datos</td></tr>"
 
+    def offer_card(offer: dict[str, Any], number_label: str, opportunity: bool = False) -> str:
+        trust = short_trust_label(offer)
+        trust_color = "#17633b" if trust == "Buenas señales públicas" else (
+            "#80560a" if trust == "Señales parciales" else "#9a3d28"
+        )
+        min_line = ""
+        if offer["kind"] == "flexible" and offer.get("order_min") is not None:
+            min_line = f"<br>Pedido mínimo: {money(offer['order_min'], 2)} QUSD"
+        gross = ""
+        if opportunity:
+            gross_1220 = (Decimal("1220") - offer["price"]) * offer["available"]
+            gross_1250 = (Decimal("1250") - offer["price"]) * offer["available"]
+            gross = (
+                f"<br><span style='color:#526174;'>Margen bruto vendiendo todo a 1.220/1.250: "
+                f"{money(gross_1220)} / {money(gross_1250)} CUP</span>"
+            )
+        return (
+            "<tr><td style='padding:11px 12px;border-bottom:1px solid #e5eaf0;'>"
+            f"<div style='font-size:14px;color:#1b2d45;font-weight:700;'>{html.escape(number_label)} · {html.escape(offer['username'])}</div>"
+            f"<div style='font-size:18px;color:#153b68;font-weight:800;margin:5px 0;'>{money(offer['price'], 0)} CUP/QUSD</div>"
+            f"<div style='font-size:13px;color:#40516a;'>Disponible: <b>{money(offer['available'], 2)} QUSD</b> · "
+            f"Coste por toda la cantidad: <b>{money(offer['price'] * offer['available'])} CUP</b>{min_line}</div>"
+            f"<div style='font-size:12px;color:{trust_color};font-weight:700;margin-top:6px;'>{html.escape(trust)}</div>"
+            f"<div style='font-size:12px;color:#5b6879;'>{html.escape(seller_line(offer))}{gross}</div>"
+            "</td></tr>"
+        )
+
+    cheapest_html = "".join(
+        offer_card(offer, f"#{idx}")
+        for idx, offer in enumerate(cheapest, start=1)
+    ) or "<tr><td style='padding:8px;'>No hay ofertas de referencia.</td></tr>"
+
+    alert_html = "".join(
+        offer_card(offer, f"Oportunidad {idx}", opportunity=True)
+        for idx, offer in enumerate(alerts, start=1)
+    )
+    if not alert_html:
+        alert_html = (
+            "<tr><td style='padding:12px;color:#76500c;'>"
+            "No hay ofertas que cumplan al mismo tiempo el precio máximo y la cantidad mínima."
+            "</td></tr>"
+        )
+
+    count = stats.get("count", 0)
+    metrics_html = (
+        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0'><tr>"
+        "<td width='50%' style='padding:9px;background:#f2f6fb;border-radius:9px;'>"
+        f"<div style='font-size:11px;color:#617187;'>MÁS BARATA</div><div style='font-size:21px;font-weight:800;color:#173b65;'>{money(stats['min'], 0) if count else '—'}</div>"
+        "</td><td width='8'></td>"
+        "<td width='50%' style='padding:9px;background:#f2f6fb;border-radius:9px;'>"
+        f"<div style='font-size:11px;color:#617187;'>PRECIO TÍPICO</div><div style='font-size:21px;font-weight:800;color:#173b65;'>{money(stats['median_rounded'], 0) if count else '—'}</div>"
+        "</td></tr><tr><td height='8'></td></tr><tr>"
+        "<td width='50%' style='padding:9px;background:#f2f6fb;border-radius:9px;'>"
+        f"<div style='font-size:11px;color:#617187;'>PRECIO POR CANTIDAD</div><div style='font-size:21px;font-weight:800;color:#173b65;'>{money(stats['weighted_rounded'], 0) if count else '—'}</div>"
+        "</td><td width='8'></td><td width='50%' style='padding:9px;background:#f2f6fb;border-radius:9px;'>"
+        f"<div style='font-size:11px;color:#617187;'>OFERTAS ABIERTAS</div><div style='font-size:21px;font-weight:800;color:#173b65;'>{count}</div>"
+        "</td></tr></table>"
+    )
+
+    html_body = (
+        "<!doctype html><html><body style='margin:0;padding:14px 8px;background:#eef3f8;font-family:Arial,Helvetica,sans-serif;color:#1b2d45;'>"
+        "<table role='presentation' align='center' width='100%' cellpadding='0' cellspacing='0' style='max-width:620px;background:#ffffff;border:1px solid #e0e7ef;border-radius:14px;'>"
+        "<tr><td style='padding:20px 18px 10px;'>"
+        "<div style='font-size:11px;letter-spacing:1px;color:#55708d;font-weight:700;'>TIENDA EL CASTILLO · ALERTAS DE MERCADO</div>"
+        "<h2 style='margin:7px 0 15px;font-size:22px;line-height:1.25;color:#183b63;'>Informe rápido QUSD/CUP</h2>"
+        f"<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='background:{status_color};border-radius:10px;'><tr><td style='padding:13px 14px;'>"
+        f"<div style='font-size:16px;font-weight:800;color:{status_ink};'>{html.escape(status_title)}</div>"
+        f"<div style='font-size:14px;line-height:1.45;color:{status_ink};margin-top:5px;'>{html.escape(status_text)}</div>"
+        "</td></tr></table>"
+        "<h3 style='font-size:15px;color:#183b63;margin:20px 0 9px;'>El mercado en cuatro datos</h3>"
+        f"{metrics_html}"
+        "<h3 style='font-size:15px;color:#183b63;margin:20px 0 8px;'>Precios publicados</h3>"
+        "<div style='font-size:12px;color:#617187;margin-bottom:7px;'>Redondeo por tramos de 25 CUP · QUSD disponible en cada tramo</div>"
+        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='font-size:13px;color:#35465d;'>"
+        "<tr style='background:#eaf1f8;'><th align='left' style='padding:7px 5px;'>Precio</th><th align='center'>Ofertas</th><th align='right'>Disponible</th></tr>"
+        f"{bucket_rows}</table>"
+        "<h3 style='font-size:15px;color:#183b63;margin:20px 0 8px;'>Las tres más baratas</h3>"
+        "<div style='font-size:12px;color:#617187;margin-bottom:6px;'>Solo para comparar; no significa que cumplan tu límite.</div>"
+        f"<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='border:1px solid #e5eaf0;border-radius:9px;'>{cheapest_html}</table>"
+        "<h3 style='font-size:15px;color:#183b63;margin:20px 0 8px;'>Ofertas que sí cumplen tus condiciones</h3>"
+        f"<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='border:1px solid #e5eaf0;border-radius:9px;'>{alert_html}</table>"
+        "<div style='padding:15px 0 3px;font-size:12px;line-height:1.5;color:#64748b;'>"
+        "<b>Cómo leer la confianza:</b> son señales públicas (valoraciones, operaciones y verificaciones), no una garantía de honestidad ni de entrega.<br>"
+        "<b>Importante:</b> los márgenes son brutos, sin comisiones. El monitor solo observa: no compra, paga, vende ni mueve dinero. Verifica siempre la oferta en QvaPay."
+        "</div></td></tr></table></body></html>"
+    )
+    return subject, "\\n".join(text), html_body
 
 def send_email(api_key: str, recipient: str, subject: str, text: str, html_body: str) -> None:
     request_json(RESEND_API, {
