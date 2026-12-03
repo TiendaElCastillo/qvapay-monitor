@@ -617,7 +617,7 @@ def main() -> None:
     if not alerts and not send_daily_digest:
         return
 
-    subject, text_body, html_body = build_message(alerts, stats)
+    subject, text_body, html_body = build_message(alerts, stats, all_offers)
     send_email(resend_key, recipient, subject, text_body, html_body)
 
     stamp = now_utc()
