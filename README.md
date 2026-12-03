@@ -1,34 +1,48 @@
 # Monitor QUSD/CUP de QvaPay
 
-Monitor **solo de lectura** para avisar por correo cuando haya ofertas `sell` de QUSD pagaderas en CUP (`BANK_CUP`) con un precio de **1.125 CUP/QUSD o menos**.
+Monitor **solo de lectura** para avisar por correo de las ofertas de venta de QUSD pagaderas en CUP (`type=sell`, `coin=BANK_CUP`).
 
-## Qué hace
-- Consulta el mercado público de QvaPay mediante `GET /p2p`, una vez cada cinco minutos mediante GitHub Actions.
-- Usa `type=sell`, `coin=BANK_CUP` y ordena por mejor tasa.
-- Calcula CUP/QUSD como `receive / amount`.
-- Avisa una vez por oferta nueva que cumpla el límite. Solo vuelve a avisar si el precio baja al menos 1 CUP/QUSD o si aumenta de forma importante la cantidad disponible.
-- Incluye el coste de la cantidad disponible y un margen **bruto orientativo** si se revendiera a 1.220 o 1.250 CUP/QUSD.
-- Guarda solo UUID, precio y cantidad de ofertas avisadas en `data/seen_offers.json`. Nunca guarda claves allí.
+## Filtros de alerta
+- Precio máximo: **1.125 CUP por QUSD**.
+- Cantidad disponible mínima por oferta: **5 QUSD**.
+- En ofertas flexibles, comprueba además que el mínimo de orden no supere la cantidad disponible.
+- Una oferta nueva genera aviso. Una oferta ya avisada vuelve a generar aviso si baja al menos 1 CUP/QUSD o aumenta su disponibilidad al menos 5 QUSD y 25 %.
 
-## Lo que NO hace
+## Lectura completa del mercado
+- Lee todas las páginas públicas de ofertas abiertas de venta QUSD/CUP, no solo la primera página.
+- QvaPay limita el listado a 100 resultados por página y recomienda espaciar las consultas. El monitor pagina hasta el total informado; si supera 20 páginas, se detiene y falla en vez de enviar un informe incompleto como completo.
+- En cada alerta incluye el número total de ofertas y el precio mínimo/máximo, promedio simple, mediana y promedio ponderado por QUSD disponible.
+- Incluye tramos de precio redondeados a 25 CUP, y los promedios/mediana redondeados a 10 CUP.
+
+## Señales públicas del vendedor
+El correo muestra KYC, teléfono verificado, Telegram verificado, valoración media, cantidad de valoraciones y operaciones P2P completadas que QvaPay publique.
+
+Clasificación orientativa:
+- **Buenas señales públicas**: KYC, teléfono y Telegram verificados; valoración al menos 4,8/5 con 10 o más valoraciones; 20 o más operaciones.
+- **Señales intermedias**: KYC y al menos una verificación de contacto; valoración al menos 4,5/5 con 3 o más valoraciones; 5 o más operaciones.
+- En los demás casos: **historial limitado / extrema precaución**.
+
+Esta clasificación es una heurística, no una garantía de honestidad ni de que la operación vaya a completarse. Los campos ausentes se consideran no confirmados.
+
+## Qué NO hace
 No compra, no toma ofertas, no vende, no marca pagos, no retira QUSD, no envía fondos a wallets y no interactúa con Central One. El permiso de QvaPay debe ser exclusivamente `p2p:read`.
 
-La meta de 100 QUSD para recargar Central One es una referencia de planificación. Las compras hechas manualmente no se descuentan de esa meta automáticamente; el monitor no debe asumir que una oferta avisada fue comprada.
+La meta de 100 QUSD para Central One es una referencia de planificación. Las compras hechas manualmente no se descuentan de esa meta automáticamente; el monitor no debe asumir que una oferta avisada fue comprada.
 
-Los márgenes mostrados son antes de comisiones, costes de retiro y otros gastos. No garantizan que exista un comprador para 1.220 o 1.250 CUP.
+Los márgenes hipotéticos de reventa a 1.220 y 1.250 CUP se muestran como valores brutos. No descuentan comisiones, retirada ni otros gastos y no garantizan que exista un comprador.
 
 ## Configuración necesaria
-En GitHub abre **Settings → Secrets and variables → Actions → New repository secret** y crea estos tres secretos:
+En GitHub abre **Settings → Secrets and variables → Actions → New repository secret** y crea:
 
 | Nombre | Valor |
 |---|---|
-| `QVAPAY_API_TOKEN` | Token de QvaPay creado con permiso **solo `p2p:read`**. No uses el token de inicio de sesión ni marques permisos de compra, venta, transferencia o retiro. |
+| `QVAPAY_API_TOKEN` | Token de QvaPay con permiso **solo `p2p:read`**. No uses el token de inicio de sesión ni marques permisos de compra, venta, transferencia o retiro. |
 | `RESEND_API_KEY` | Clave API de Resend creada con permiso **Sending access** (solo enviar correos, no Full access). |
 | `ALERT_EMAIL` | Tu dirección privada de correo para recibir las alertas. Añádela solo como secreto; no la escribas en los archivos públicos. |
 
 El workflow usa el `GITHUB_TOKEN` temporal de GitHub para guardar el registro de ofertas; no hay que crearlo manualmente.
 
-El remitente inicial es `Alertas QUSD <onboarding@resend.dev>`. En la cuenta gratuita de Resend puede ser necesario verificar el correo de destino y completar la configuración de envío. Para usar una dirección propia como remitente, Resend requiere verificar un dominio.
+El remitente inicial es `Alertas QUSD <onboarding@resend.dev>`. En Resend puede ser necesario verificar el correo de destino y completar la configuración de envío. Para usar un remitente propio, Resend requiere verificar un dominio.
 
 ## Prueba del correo
 Después de añadir los secretos, abre **Actions → Monitor QUSD QvaPay → Run workflow**, marca **Enviar un correo de prueba** y ejecuta el workflow. Esa opción envía un mensaje de prueba y no consulta ni opera en QvaPay.
@@ -37,7 +51,7 @@ Si no marcas la prueba, la ejecución manual consulta el mercado. El horario aut
 
 ## Fuentes oficiales
 - QvaPay: https://www.qvapay.com/docs/p2p/list
-- QvaPay: https://www.qvapay.com/docs/auth/tokens
-- QvaPay comisiones de monedas: https://www.qvapay.com/coins
+- QvaPay detalle de ofertas: https://www.qvapay.com/docs/p2p/detail
+- QvaPay tokens: https://www.qvapay.com/docs/auth/tokens
 - Resend: https://resend.com/pricing
-- GitHub Actions: https://docs.github.com/es/actions/reference/workflows-and-actions/workflow-syntax
+- GitHub Actions: https://docs.github.com/en/actions
