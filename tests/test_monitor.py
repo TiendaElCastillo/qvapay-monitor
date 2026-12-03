@@ -95,7 +95,7 @@ class MonitorTests(unittest.TestCase):
         self.assertIn("Por ahora, toca esperar", plain)
         self.assertIn("La más barata está en 1.135 CUP/QUSD", plain)
         self.assertIn("Informe rápido QUSD/CUP", body)
-        self.assertIn("Precio típico", body)
+        self.assertIn("PRECIO TÍPICO", body)
         self.assertIn("Las tres más baratas", body)
         self.assertNotIn("100 QUSD", body)
 
@@ -106,7 +106,7 @@ class MonitorTests(unittest.TestCase):
         self.assertIn("oferta(s) dentro de tu límite", subject)
         self.assertIn("Buenas señales públicas", plain)
         self.assertIn("Coste aproximado para comprar toda la cantidad", plain)
-        self.assertIn("Señales públicas", body)
+        self.assertIn("Buenas señales públicas", body)
 
     @patch.object(monitor.time, "sleep")
     @patch.object(monitor, "request_json")
