@@ -1,6 +1,12 @@
 name: Monitor QUSD QvaPay
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "monitor.py"
+      - "tests/**"
+      - ".github/workflows/monitor.yml"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
