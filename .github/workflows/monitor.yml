@@ -40,7 +40,7 @@ jobs:
           if [ -z "$RESEND_API_KEY" ] || [ -z "$ALERT_EMAIL" ]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Falta configurar RESEND_API_KEY y ALERT_EMAIL. El monitor no enviará correos todavía."
-          elif [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ -z "$QVAPAY_API_TOKEN" ]; then
+          elif [ "${{ inputs.test_email }}" != "true" ] && [ -z "$QVAPAY_API_TOKEN" ]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Falta configurar QVAPAY_API_TOKEN. El monitor no consultará QvaPay todavía."
           else
