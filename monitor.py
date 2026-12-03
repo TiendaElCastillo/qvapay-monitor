@@ -404,7 +404,10 @@ def build_message(alerts: list[dict[str, Any]], stats: dict[str, Any]) -> tuple[
         "<table border='1' cellpadding='7' cellspacing='0'><thead><tr>"
         "<th>Vendedor</th><th>CUP/QUSD</th><th>QUSD disponibles</th><th>Coste total</th>"
         "<th>Señales públicas del vendedor</th><th>Margen bruto hipotético 1.220/1.250</th><th>UUID</th>"
-        "</tr></thead><tbody>" + "".join(html_rows) + "</tbody></table>"
+        "</tr></thead><tbody>" + (
+            "".join(html_rows) if html_rows else
+            "<tr><td colspan='7'>No hay ofertas que cumplan simultáneamente los dos filtros actuales.</td></tr>"
+        ) + "</tbody></table>"
         "<p>La evaluación del vendedor es orientativa; no garantiza honestidad ni resultado. "
         "El margen es bruto y no descuenta comisiones ni garantiza comprador.</p>"
         "<p>Este monitor solo consulta y avisa. No compra, vende, toma ofertas ni mueve fondos. "
