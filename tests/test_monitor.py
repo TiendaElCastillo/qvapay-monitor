@@ -59,6 +59,19 @@ class MonitorTests(unittest.TestCase):
         item = monitor.normalize(row)
         self.assertFalse(monitor.meets_buy_filter(item))
 
+    def test_daily_digest_is_due_when_no_previous_digest_exists(self):
+        self.assertTrue(monitor.daily_digest_due({}))
+
+    def test_daily_digest_is_not_repeated_within_24_hours(self):
+        from datetime import datetime, timedelta, timezone
+        recent = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+        self.assertFalse(monitor.daily_digest_due({"last_market_digest_at": recent}))
+
+    def test_daily_digest_becomes_due_after_24_hours(self):
+        from datetime import datetime, timedelta, timezone
+        old = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
+        self.assertTrue(monitor.daily_digest_due({"last_market_digest_at": old}))
+
     def test_market_statistics_include_all_prices_and_rounded_summary(self):
         offers = [
             monitor.normalize(sample_offer(amount="5", receive="5600", available="5")),
