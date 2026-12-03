@@ -396,7 +396,7 @@ def build_message(
             "EL MERCADO EN 4 DATOS",
             f"Ofertas abiertas: {stats['count']}",
             f"Más barata: {money(stats['min'], 0)} CUP/QUSD",
-            f"Precio típico (mediana): {money(stats['median_rounded'], 0)} CUP/QUSD",
+            f"Precio central (mediana): {money(stats['median_rounded'], 0)} CUP/QUSD",
             f"Precio ponderado por cantidad: {money(stats['weighted_rounded'], 0)} CUP/QUSD",
             "",
             "PRECIOS PUBLICADOS (REDONDEADOS A 25 CUP)",
@@ -504,7 +504,7 @@ def build_message(
         f"<div style='font-size:11px;color:#617187;'>MÁS BARATA</div><div style='font-size:21px;font-weight:800;color:#173b65;'>{money(stats['min'], 0) if count else '—'}</div>"
         "</td><td width='8'></td>"
         "<td width='50%' style='padding:9px;background:#f2f6fb;border-radius:9px;'>"
-        f"<div style='font-size:11px;color:#617187;'>PRECIO TÍPICO</div><div style='font-size:21px;font-weight:800;color:#173b65;'>{money(stats['median_rounded'], 0) if count else '—'}</div>"
+        f"<div style='font-size:11px;color:#617187;'>PRECIO CENTRAL (MEDIANA)</div><div style='font-size:21px;font-weight:800;color:#173b65;'>{money(stats['median_rounded'], 0) if count else '—'}</div>"
         "</td></tr><tr><td height='8'></td></tr><tr>"
         "<td width='50%' style='padding:9px;background:#f2f6fb;border-radius:9px;'>"
         f"<div style='font-size:11px;color:#617187;'>PRECIO POR CANTIDAD</div><div style='font-size:21px;font-weight:800;color:#173b65;'>{money(stats['weighted_rounded'], 0) if count else '—'}</div>"
