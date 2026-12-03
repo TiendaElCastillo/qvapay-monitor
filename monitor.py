@@ -24,6 +24,7 @@ QVA_API = "https://api.qvapay.com/p2p"
 RESEND_API = "https://api.resend.com/emails"
 PRICE_LIMIT = Decimal(os.getenv("QUSD_PRICE_LIMIT", "1125"))
 MIN_AVAILABLE = Decimal(os.getenv("QUSD_MIN_AVAILABLE", "5"))
+TARGET_QUSD = Decimal(os.getenv("QUSD_TARGET", "100"))
 PAGE_SIZE = 100
 MAX_PAGES_PER_SCAN = 20  # deja margen bajo el límite de 25 consultas/min de QvaPay
 
@@ -383,7 +384,9 @@ def build_message(alerts: list[dict[str, Any]], stats: dict[str, Any]) -> tuple[
     html_body = (
         "<h2>Alertas de compra QUSD/CUP</h2>"
         f"<p>Filtro: hasta <b>{money(PRICE_LIMIT, 0)} CUP/QUSD</b> y al menos "
-        f"<b>{money(MIN_AVAILABLE, 0)} QUSD disponibles</b> por oferta.</p>"
+        f"<b>{money(MIN_AVAILABLE, 0)} QUSD disponibles</b> por oferta. "
+        f"Meta: <b>{money(TARGET_QUSD, 0)} QUSD</b> para tu wallet y Central One. "
+        "Las compras manuales no se contabilizan automáticamente.</p>"
         "<h3>Resumen de todas las ofertas abiertas de venta QUSD en CUP</h3>"
         f"{market_html}"
         "<h3>Ofertas que cumplen las condiciones</h3>"
