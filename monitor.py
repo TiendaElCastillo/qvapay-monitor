@@ -224,8 +224,8 @@ def market_statistics(offers: list[dict[str, Any]]) -> dict[str, Any]:
         item["available"] += offer["available"]
     top_buckets = sorted(
         ({"price": price, **data} for price, data in buckets.items()),
-        key=lambda row: (-row["count"], row["price"])
-    )[:8]
+        key=lambda row: row["price"]
+    )
 
     return {
         "count": count,
@@ -314,7 +314,7 @@ def build_message(alerts: list[dict[str, Any]], stats: dict[str, Any]) -> tuple[
             f"Promedio simple: {money(stats['mean'])} (aprox. {money(stats['mean_rounded'], 0)}) CUP/QUSD",
             f"Mediana: {money(stats['median'])} (aprox. {money(stats['median_rounded'], 0)}) CUP/QUSD",
             f"Promedio ponderado por QUSD disponible: {money(stats['weighted'])} (aprox. {money(stats['weighted_rounded'], 0)}) CUP/QUSD",
-            "Tramos más frecuentes (redondeados a 25 CUP):",
+            "Todos los tramos (redondeados a 25 CUP):",
         ]
         for band in stats["buckets"]:
             text.append(
@@ -378,7 +378,7 @@ def build_message(alerts: list[dict[str, Any]], stats: dict[str, Any]) -> tuple[
             f"Promedio simple: {money(stats['mean'])} (redondeado: <b>{money(stats['mean_rounded'], 0)}</b>).<br>"
             f"Mediana: {money(stats['median'])} (redondeada: <b>{money(stats['median_rounded'], 0)}</b>).<br>"
             f"Promedio ponderado: {money(stats['weighted'])} (redondeado: <b>{money(stats['weighted_rounded'], 0)}</b>).</p>"
-            f"<p>Tramos más frecuentes (redondeados a 25 CUP):</p><ul>{bucket_html}</ul>"
+            f"<p>Todos los tramos (redondeados a 25 CUP):</p><ul>{bucket_html}</ul>"
         )
     html_body = (
         "<h2>Alertas de compra QUSD/CUP</h2>"
