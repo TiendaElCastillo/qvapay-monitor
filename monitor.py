@@ -153,6 +153,16 @@ def normalize(row: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def meets_buy_filter(offer: dict[str, Any]) -> bool:
+    if offer["price"] > PRICE_LIMIT or offer["available"] < MIN_AVAILABLE:
+        return False
+    if offer["kind"] == "flexible":
+        minimum_order = offer.get("order_min")
+        if minimum_order is not None and minimum_order > offer["available"]:
+            return False
+    return True
+
+
 def seller_assessment(offer: dict[str, Any]) -> tuple[str, str]:
     """Heurística prudente basada únicamente en señales visibles de QvaPay."""
     rating = offer.get("rating")
@@ -425,10 +435,7 @@ def main() -> None:
     all_offers = [o for o in (normalize(row) for row in raw_rows) if o and o["uuid"]]
     stats = market_statistics(all_offers)
 
-    eligible = [
-        offer for offer in all_offers
-        if offer["price"] <= PRICE_LIMIT and offer["available"] >= MIN_AVAILABLE
-    ]
+    eligible = [offer for offer in all_offers if meets_buy_filter(offer)]
     eligible.sort(key=lambda offer: (offer["price"], -offer["available"]))
 
     state, sha = load_state(github_token)
