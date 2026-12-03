@@ -76,5 +76,4 @@ jobs:
           GITHUB_REF_NAME: ${{ github.ref_name }}
           QUSD_PRICE_LIMIT: "1125"
           QUSD_MIN_AVAILABLE: "5"
-          QUSD_TARGET: "100"
         run: python monitor.py
