@@ -1,0 +1,88 @@
+import importlib.util
+import unittest
+from decimal import Decimal
+from unittest.mock import patch
+
+SPEC = importlib.util.spec_from_file_location("monitor", "monitor.py")
+monitor = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(monitor)
+
+
+def sample_offer(amount="5", receive="5600", available="5", **user_fields):
+    user = {
+        "username": "seller_demo",
+        "kyc": True,
+        "phone_verified": True,
+        "telegram_verified": True,
+        "rating_avg": 4.9,
+        "rating_count": 12,
+        "_count": {"P2P": 12, "P2P_Peer": 10},
+    }
+    user.update(user_fields)
+    return {
+        "uuid": "offer-demo",
+        "type": "sell",
+        "coin": "BANK_CUP",
+        "amount": amount,
+        "receive": receive,
+        "available_amount": available,
+        "offer_kind": "fixed",
+        "status": "open",
+        "User": user,
+    }
+
+
+class MonitorTests(unittest.TestCase):
+    def test_normalize_uses_cup_per_qusd_ratio_and_public_seller_signals(self):
+        item = monitor.normalize(sample_offer())
+        self.assertEqual(item["price"], Decimal("1120"))
+        self.assertEqual(item["available"], Decimal("5"))
+        self.assertEqual(item["completed_trades"], Decimal("22"))
+        self.assertEqual(monitor.seller_assessment(item)[0], "BUENAS SEÑALES PÚBLICAS")
+
+    def test_alert_requires_at_least_five_qusd(self):
+        item = monitor.normalize(sample_offer(available="4.99"))
+        self.assertFalse(monitor.meets_buy_filter(item))
+        item = monitor.normalize(sample_offer(available="5"))
+        self.assertTrue(monitor.meets_buy_filter(item))
+
+    def test_alert_requires_price_at_or_below_limit(self):
+        item = monitor.normalize(sample_offer(receive="5625"))
+        self.assertTrue(monitor.meets_buy_filter(item))
+        item = monitor.normalize(sample_offer(receive="5625.01"))
+        self.assertFalse(monitor.meets_buy_filter(item))
+
+    def test_flexible_offer_with_unreachable_minimum_is_rejected(self):
+        row = sample_offer(available="5")
+        row["offer_kind"] = "flexible"
+        row["order_min"] = "6"
+        item = monitor.normalize(row)
+        self.assertFalse(monitor.meets_buy_filter(item))
+
+    def test_market_statistics_include_all_prices_and_rounded_summary(self):
+        offers = [
+            monitor.normalize(sample_offer(amount="5", receive="5600", available="5")),
+            monitor.normalize(sample_offer(amount="10", receive="11500", available="10")),
+        ]
+        stats = monitor.market_statistics(offers)
+        self.assertEqual(stats["count"], 2)
+        self.assertEqual(stats["min"], Decimal("1120"))
+        self.assertEqual(stats["max"], Decimal("1150"))
+        self.assertEqual(stats["median"], Decimal("1135"))
+        self.assertEqual(stats["mean_rounded"], Decimal("1140"))
+
+    @patch.object(monitor.time, "sleep")
+    @patch.object(monitor, "request_json")
+    def test_reads_every_pagination_page(self, mock_request, _sleep):
+        first = {"data": [{"n": n} for n in range(100)], "current_page": 1,
+                 "per_page": 100, "total": 150}
+        second = {"data": [{"n": n} for n in range(50)], "current_page": 2,
+                  "per_page": 100, "total": 150}
+        mock_request.side_effect = [first, second]
+        rows = monitor.get_all_offers("read-only-token")
+        self.assertEqual(len(rows), 150)
+        self.assertEqual(mock_request.call_count, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
