@@ -95,7 +95,7 @@ class MonitorTests(unittest.TestCase):
         self.assertIn("Por ahora, toca esperar", plain)
         self.assertIn("La más barata está en 1.135 CUP/QUSD", plain)
         self.assertIn("Informe rápido QUSD/CUP", body)
-        self.assertIn("PRECIO TÍPICO", body)
+        self.assertIn("PRECIO CENTRAL (MEDIANA)", body)
         self.assertIn("Las tres más baratas", body)
         self.assertNotIn("100 QUSD", body)
 
