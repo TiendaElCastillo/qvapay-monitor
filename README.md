@@ -27,8 +27,6 @@ Esta clasificación es una heurística, no una garantía de honestidad ni de que
 ## Qué NO hace
 No compra, no toma ofertas, no vende, no marca pagos, no retira QUSD, no envía fondos a wallets y no interactúa con Central One. El permiso de QvaPay debe ser exclusivamente `p2p:read`.
 
-La meta de 100 QUSD para Central One es una referencia de planificación. Las compras hechas manualmente no se descuentan de esa meta automáticamente; el monitor no debe asumir que una oferta avisada fue comprada.
-
 Los márgenes hipotéticos de reventa a 1.220 y 1.250 CUP se muestran como valores brutos. No descuentan comisiones, retirada ni otros gastos y no garantizan que exista un comprador.
 
 ## Configuración necesaria
