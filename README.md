@@ -12,7 +12,7 @@ Monitor **solo de lectura** para avisar por correo de las ofertas de venta de QU
 - Lee todas las páginas públicas de ofertas abiertas de venta QUSD/CUP, no solo la primera página.
 - QvaPay limita el listado a 100 resultados por página y recomienda espaciar las consultas. El monitor pagina hasta el total informado; si supera 20 páginas, se detiene y falla en vez de enviar un informe incompleto como completo.
 - En cada alerta incluye el número total de ofertas y el precio mínimo/máximo, promedio simple, mediana y promedio ponderado por QUSD disponible.
-- Incluye tramos de precio redondeados a 25 CUP, y los promedios/mediana redondeados a 10 CUP.
+- Incluye todos los tramos de precio del mercado redondeados a 25 CUP, y los promedios/mediana redondeados a 10 CUP.
 
 ## Señales públicas del vendedor
 El correo muestra KYC, teléfono verificado, Telegram verificado, valoración media, cantidad de valoraciones y operaciones P2P completadas que QvaPay publique.
