@@ -24,7 +24,7 @@ En GitHub abre **Settings → Secrets and variables → Actions → New reposito
 |---|---|
 | `QVAPAY_API_TOKEN` | Token de QvaPay creado con permiso **solo `p2p:read`**. No uses el token de inicio de sesión ni marques permisos de compra, venta, transferencia o retiro. |
 | `RESEND_API_KEY` | Clave API de Resend creada con permiso **Sending access** (solo enviar correos, no Full access). |
-| `ALERT_EMAIL` | `enelisrivero@gmail.com` |
+| `ALERT_EMAIL` | Tu dirección privada de correo para recibir las alertas. Añádela solo como secreto; no la escribas en los archivos públicos. |
 
 El workflow usa el `GITHUB_TOKEN` temporal de GitHub para guardar el registro de ofertas; no hay que crearlo manualmente.
 
