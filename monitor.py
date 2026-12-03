@@ -24,7 +24,6 @@ QVA_API = "https://api.qvapay.com/p2p"
 RESEND_API = "https://api.resend.com/emails"
 PRICE_LIMIT = Decimal(os.getenv("QUSD_PRICE_LIMIT", "1125"))
 MIN_AVAILABLE = Decimal(os.getenv("QUSD_MIN_AVAILABLE", "5"))
-TARGET_QUSD = Decimal(os.getenv("QUSD_TARGET", "100"))
 PAGE_SIZE = 100
 MAX_PAGES_PER_SCAN = 20  # deja margen bajo el límite de 25 consultas/min de QvaPay
 
@@ -36,7 +35,11 @@ def now_utc() -> str:
 def request_json(url: str, headers: dict[str, str], method: str = "GET",
                  body: dict[str, Any] | None = None, retries: int = 3) -> dict[str, Any]:
     data = None if body is None else json.dumps(body).encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    request_headers = {
+        "User-Agent": "TiendaElCastillo-QvaPay-Monitor/1.0 (+https://github.com/TiendaElCastillo/qvapay-monitor)",
+        **headers,
+    }
+    req = urllib.request.Request(url, data=data, headers=request_headers, method=method)
     for attempt in range(retries + 1):
         try:
             with urllib.request.urlopen(req, timeout=30) as response:
@@ -384,9 +387,7 @@ def build_message(alerts: list[dict[str, Any]], stats: dict[str, Any]) -> tuple[
     html_body = (
         "<h2>Alertas de compra QUSD/CUP</h2>"
         f"<p>Filtro: hasta <b>{money(PRICE_LIMIT, 0)} CUP/QUSD</b> y al menos "
-        f"<b>{money(MIN_AVAILABLE, 0)} QUSD disponibles</b> por oferta. "
-        f"Meta: <b>{money(TARGET_QUSD, 0)} QUSD</b> para tu wallet y Central One. "
-        "Las compras manuales no se contabilizan automáticamente.</p>"
+        f"<b>{money(MIN_AVAILABLE, 0)} QUSD disponibles</b> por oferta.</p>"
         "<h3>Resumen de todas las ofertas abiertas de venta QUSD en CUP</h3>"
         f"{market_html}"
         "<h3>Ofertas que cumplen las condiciones</h3>"
