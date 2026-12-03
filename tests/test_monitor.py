@@ -94,6 +94,7 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(subject, "QUSD/CUP: resumen diario del mercado")
         self.assertIn("Por ahora, toca esperar", plain)
         self.assertIn("La más barata está en 1.135 CUP/QUSD", plain)
+        self.assertIn("Precio central (mediana): 1.140 CUP/QUSD", plain)
         self.assertIn("Informe rápido QUSD/CUP", body)
         self.assertIn("PRECIO CENTRAL (MEDIANA)", body)
         self.assertIn("Las tres más baratas", body)
