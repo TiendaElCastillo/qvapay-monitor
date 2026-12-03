@@ -2,16 +2,19 @@
 """Monitor de ofertas QUSD/CUP de QvaPay. Solo lectura: nunca opera con fondos."""
 
 from __future__ import annotations
+
 import base64
 import html
 import json
+import math
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
 REPOSITORY = os.getenv("GITHUB_REPOSITORY", "TiendaElCastillo/qvapay-monitor")
@@ -20,6 +23,9 @@ STATE_PATH = "data/seen_offers.json"
 QVA_API = "https://api.qvapay.com/p2p"
 RESEND_API = "https://api.resend.com/emails"
 PRICE_LIMIT = Decimal(os.getenv("QUSD_PRICE_LIMIT", "1125"))
+MIN_AVAILABLE = Decimal(os.getenv("QUSD_MIN_AVAILABLE", "5"))
+PAGE_SIZE = 100
+MAX_PAGES_PER_SCAN = 20  # deja margen bajo el límite de 25 consultas/min de QvaPay
 
 
 def now_utc() -> str:
@@ -27,41 +33,82 @@ def now_utc() -> str:
 
 
 def request_json(url: str, headers: dict[str, str], method: str = "GET",
-                 body: dict[str, Any] | None = None) -> dict[str, Any]:
+                 body: dict[str, Any] | None = None, retries: int = 3) -> dict[str, Any]:
     data = None if body is None else json.dumps(body).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=25) as response:
-            raw = response.read().decode("utf-8")
-            return json.loads(raw) if raw else {}
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:500]
-        raise RuntimeError(f"HTTP {exc.code}: {detail}") from None
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"No se pudo conectar: {exc.reason}") from None
-    except json.JSONDecodeError:
-        raise RuntimeError("El servicio devolvió una respuesta JSON inválida.") from None
+    for attempt in range(retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as response:
+                raw = response.read().decode("utf-8")
+                parsed = json.loads(raw) if raw else {}
+                if not isinstance(parsed, dict):
+                    raise RuntimeError("El servicio devolvió una respuesta JSON inesperada.")
+                return parsed
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:500]
+            if exc.code == 429 and attempt < retries:
+                time.sleep(2 ** (attempt + 1))
+                continue
+            raise RuntimeError(f"HTTP {exc.code}: {detail}") from None
+        except urllib.error.URLError as exc:
+            if attempt < retries:
+                time.sleep(2 ** attempt)
+                continue
+            raise RuntimeError(f"No se pudo conectar: {exc.reason}") from None
+        except json.JSONDecodeError:
+            raise RuntimeError("El servicio devolvió una respuesta JSON inválida.") from None
+    raise RuntimeError("No se pudo completar la consulta tras varios intentos.")
 
 
 def number(value: Any) -> Decimal | None:
     try:
+        if value is None or value == "":
+            return None
         return Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError):
         return None
 
 
-def get_offers(token: str) -> list[dict[str, Any]]:
-    query = urllib.parse.urlencode({
-        "take": 100, "page": 1, "type": "sell", "coin": "BANK_CUP",
-        "orderBy": "best_rate", "orderType": "desc",
-    })
-    data = request_json(
-        f"{QVA_API}?{query}",
-        {"Authorization": f"Bearer {token}", "Accept": "application/json"},
-    ).get("data")
-    if not isinstance(data, list):
-        raise RuntimeError("QvaPay no devolvió la lista esperada de ofertas.")
-    return [row for row in data if isinstance(row, dict)]
+def get_all_offers(token: str) -> list[dict[str, Any]]:
+    """Lee todas las páginas del mercado público sell/BANK_CUP."""
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+    all_rows: list[dict[str, Any]] = []
+    page = 1
+    expected_pages: int | None = None
+
+    while True:
+        query = urllib.parse.urlencode({
+            "take": PAGE_SIZE,
+            "page": page,
+            "type": "sell",
+            "coin": "BANK_CUP",
+            "orderBy": "best_rate",
+            "orderType": "desc",
+        })
+        result = request_json(f"{QVA_API}?{query}", headers)
+        rows = result.get("data")
+        if not isinstance(rows, list):
+            raise RuntimeError("QvaPay no devolvió la lista paginada de ofertas esperada.")
+        all_rows.extend(row for row in rows if isinstance(row, dict))
+
+        total = number(result.get("total"))
+        per_page = number(result.get("per_page")) or Decimal(PAGE_SIZE)
+        if total is not None and per_page > 0:
+            expected_pages = max(1, math.ceil(float(total / per_page)))
+        if expected_pages is not None and page >= expected_pages:
+            break
+        if expected_pages is None and len(rows) < PAGE_SIZE:
+            break
+        page += 1
+        if page > MAX_PAGES_PER_SCAN:
+            raise RuntimeError(
+                f"El mercado supera {MAX_PAGES_PER_SCAN * PAGE_SIZE} ofertas. "
+                "Se detuvo la lectura para no superar el límite de consultas de QvaPay; "
+                "no se enviará un resumen parcial como si fuera completo."
+            )
+        time.sleep(2.5)  # QvaPay recomienda espaciar consultas y limita 25/min
+
+    return all_rows
 
 
 def normalize(row: dict[str, Any]) -> dict[str, Any] | None:
@@ -69,23 +116,119 @@ def normalize(row: dict[str, Any]) -> dict[str, Any] | None:
         return None
     if row.get("status") not in (None, "open"):
         return None
+
     total = number(row.get("amount"))
     cup_total = number(row.get("receive"))
     if total is None or cup_total is None or total <= 0 or cup_total <= 0:
         return None
+
+    kind = str(row.get("offer_kind") or "fixed").lower()
     available = number(row.get("available_amount"))
     if available is None:
         available = total
     if available <= 0:
         return None
+
     user = row.get("User") if isinstance(row.get("User"), dict) else {}
+    counts = user.get("_count") if isinstance(user.get("_count"), dict) else {}
+    trades_owner = number(counts.get("P2P")) or Decimal("0")
+    trades_peer = number(counts.get("P2P_Peer")) or Decimal("0")
+
     return {
         "uuid": str(row.get("uuid") or ""),
         "price": cup_total / total,
         "available": available,
-        "kind": str(row.get("offer_kind") or "fixed"),
+        "kind": kind,
+        "order_min": number(row.get("order_min")),
+        "order_max": number(row.get("order_max")),
         "username": str(user.get("username") or user.get("name") or "No indicado"),
-        "rating": str(user.get("rating_avg") or "No disponible"),
+        "rating": number(user.get("rating_avg")),
+        "rating_count": number(user.get("rating_count")) or Decimal("0"),
+        "completed_trades": trades_owner + trades_peer,
+        "kyc": user.get("kyc") is True,
+        "phone_verified": user.get("phone_verified") is True,
+        "telegram_verified": user.get("telegram_verified") is True,
+        "vip": user.get("vip") is True,
+        "gold": user.get("golden_check") is True,
+    }
+
+
+def seller_assessment(offer: dict[str, Any]) -> tuple[str, str]:
+    """Heurística prudente basada únicamente en señales visibles de QvaPay."""
+    rating = offer.get("rating")
+    rating_count = offer["rating_count"]
+    trades = offer["completed_trades"]
+    kyc = offer["kyc"]
+    phone = offer["phone_verified"]
+    telegram = offer["telegram_verified"]
+
+    if (kyc and phone and telegram and rating is not None and rating >= Decimal("4.8")
+            and rating_count >= 10 and trades >= 20):
+        label = "BUENAS SEÑALES PÚBLICAS"
+    elif (kyc and (phone or telegram) and rating is not None and rating >= Decimal("4.5")
+          and rating_count >= 3 and trades >= 5):
+        label = "SEÑALES INTERMEDIAS"
+    else:
+        label = "HISTORIAL LIMITADO: EXTREMA PRECAUCIÓN"
+
+    rating_text = "sin valoraciones" if rating is None or rating_count == 0 else (
+        f"{rating.quantize(Decimal('0.01'))}/5 ({int(rating_count)} valoraciones)"
+    )
+    checks = (
+        f"KYC {'sí' if kyc else 'no/no confirmado'}; "
+        f"teléfono {'verificado' if phone else 'no verificado/no confirmado'}; "
+        f"Telegram {'verificado' if telegram else 'no verificado/no confirmado'}; "
+        f"{int(trades)} operaciones completadas reportadas"
+    )
+    return label, f"{rating_text}; {checks}"
+
+
+def round_to(value: Decimal, step: Decimal) -> Decimal:
+    return (value / step).quantize(Decimal("1"), rounding=ROUND_HALF_UP) * step
+
+
+def money(value: Decimal, decimals: int = 2) -> str:
+    q = Decimal("1") if decimals == 0 else Decimal("1").scaleb(-decimals)
+    rounded = value.quantize(q, rounding=ROUND_HALF_UP)
+    return f"{rounded:,.{decimals}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def market_statistics(offers: list[dict[str, Any]]) -> dict[str, Any]:
+    if not offers:
+        return {"count": 0, "buckets": []}
+
+    prices = sorted(item["price"] for item in offers)
+    count = len(prices)
+    median = (prices[count // 2] if count % 2 else
+              (prices[count // 2 - 1] + prices[count // 2]) / 2)
+    mean = sum(prices, Decimal("0")) / Decimal(count)
+    total_weight = sum((o["available"] for o in offers), Decimal("0"))
+    weighted = (sum((o["price"] * o["available"] for o in offers), Decimal("0")) / total_weight
+                if total_weight else mean)
+
+    buckets: dict[Decimal, dict[str, Any]] = {}
+    for offer in offers:
+        band = round_to(offer["price"], Decimal("25"))
+        item = buckets.setdefault(band, {"count": 0, "available": Decimal("0")})
+        item["count"] += 1
+        item["available"] += offer["available"]
+    top_buckets = sorted(
+        ({"price": price, **data} for price, data in buckets.items()),
+        key=lambda row: (-row["count"], row["price"])
+    )[:8]
+
+    return {
+        "count": count,
+        "min": prices[0],
+        "max": prices[-1],
+        "mean": mean,
+        "median": median,
+        "weighted": weighted,
+        "weighted_available": total_weight,
+        "mean_rounded": round_to(mean, Decimal("10")),
+        "median_rounded": round_to(median, Decimal("10")),
+        "weighted_rounded": round_to(weighted, Decimal("10")),
+        "buckets": top_buckets,
     }
 
 
@@ -139,66 +282,109 @@ def should_alert(offer: dict[str, Any], old: dict[str, Any] | None) -> bool:
     old_qty = number(old.get("available"))
     if old_price is None or old_qty is None:
         return True
-    cheaper = offer["price"] <= old_price - Decimal("1")
-    larger = offer["available"] >= max(old_qty + Decimal("5"), old_qty * Decimal("1.25"))
-    return cheaper or larger
+    price_better = offer["price"] <= old_price - Decimal("1")
+    quantity_increased = offer["available"] >= max(
+        old_qty + Decimal("5"), old_qty * Decimal("1.25")
+    )
+    return price_better or quantity_increased
 
 
-def money(value: Decimal) -> str:
-    return f"{value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-
-
-def build_message(offers: list[dict[str, Any]]) -> tuple[str, str, str]:
-    subject = f"QvaPay: {len(offers)} oferta(s) QUSD a {money(PRICE_LIMIT)} CUP o menos"
+def build_message(alerts: list[dict[str, Any]], stats: dict[str, Any]) -> tuple[str, str, str]:
+    subject = f"QvaPay: {len(alerts)} oferta(s) QUSD ≤ {money(PRICE_LIMIT, 0)} CUP y ≥ {money(MIN_AVAILABLE, 0)} QUSD"
     text = [
-        "Se encontraron ofertas de venta de QUSD en QvaPay que cumplen tu límite.",
-        f"Límite: {money(PRICE_LIMIT)} CUP por QUSD.",
-        "Meta de reserva para Central One: 100 QUSD.",
+        "ALERTAS DE COMPRA QUSD/CUP",
+        f"Filtro: máximo {money(PRICE_LIMIT, 0)} CUP por QUSD y mínimo {money(MIN_AVAILABLE, 0)} QUSD disponibles en una oferta.",
         "",
-        "OFERTAS (más baratas primero):",
+        "RESUMEN DE TODO EL MERCADO DE VENTA QUSD EN CUP",
     ]
-    rows = []
-    for offer in offers:
+    if stats["count"]:
+        text += [
+            f"Ofertas abiertas revisadas: {stats['count']}",
+            f"Precio más bajo / más alto: {money(stats['min'])} / {money(stats['max'])} CUP/QUSD",
+            f"Promedio simple: {money(stats['mean'])} (aprox. {money(stats['mean_rounded'], 0)}) CUP/QUSD",
+            f"Mediana: {money(stats['median'])} (aprox. {money(stats['median_rounded'], 0)}) CUP/QUSD",
+            f"Promedio ponderado por QUSD disponible: {money(stats['weighted'])} (aprox. {money(stats['weighted_rounded'], 0)}) CUP/QUSD",
+            "Tramos más frecuentes (redondeados a 25 CUP):",
+        ]
+        for band in stats["buckets"]:
+            text.append(
+                f"  {money(band['price'], 0)} CUP: {band['count']} ofertas, "
+                f"{money(band['available'])} QUSD disponibles"
+            )
+    else:
+        text.append("No se encontraron ofertas públicas abiertas de venta QUSD por transferencia CUP.")
+    text += ["", "OFERTAS QUE CUMPLEN TUS CONDICIONES:"]
+
+    html_rows = []
+    for offer in alerts:
         price = offer["price"]
         qty = offer["available"]
         cost = price * qty
-        margin_1220 = (Decimal("1220") - price) * qty
-        margin_1250 = (Decimal("1250") - price) * qty
+        label, trust_detail = seller_assessment(offer)
+        gross_1220 = (Decimal("1220") - price) * qty
+        gross_1250 = (Decimal("1250") - price) * qty
+        min_max = ""
+        if offer["kind"] == "flexible":
+            min_max = (
+                f"; mínimo por orden: {money(offer['order_min'] or Decimal('0'))} QUSD"
+                f"; máximo: {money(offer['order_max'] or Decimal('0'))} QUSD"
+            )
         text += [
             "",
-            f"UUID: {offer['uuid']}",
-            f"Precio: {money(price)} CUP/QUSD",
-            f"Disponible: {money(qty)} QUSD ({offer['kind']})",
+            f"Vendedor: {offer['username']}",
+            f"Precio: {money(price)} CUP/QUSD | Disponible: {money(qty)} QUSD ({offer['kind']}{min_max})",
             f"Coste de toda la cantidad: {money(cost)} CUP",
-            f"Vendedor: {offer['username']} | valoración: {offer['rating']}",
-            f"Margen bruto a 1.220 CUP: {money(margin_1220)} CUP",
-            f"Margen bruto a 1.250 CUP: {money(margin_1250)} CUP",
+            f"Evaluación orientativa: {label}",
+            f"Datos públicos: {trust_detail}",
+            f"Margen bruto hipotético a 1.220 / 1.250 CUP: {money(gross_1220)} / {money(gross_1250)} CUP",
+            f"UUID: {offer['uuid']}",
         ]
-        rows.append(
+        html_rows.append(
             "<tr>"
-            f"<td>{html.escape(offer['uuid'])}</td>"
+            f"<td>{html.escape(offer['username'])}</td>"
             f"<td>{money(price)}</td><td>{money(qty)}</td><td>{money(cost)}</td>"
-            f"<td>{html.escape(offer['username'])} ({html.escape(offer['rating'])})</td>"
-            f"<td>{money(margin_1220)} / {money(margin_1250)} CUP</td></tr>"
+            f"<td><b>{html.escape(label)}</b><br>{html.escape(trust_detail)}</td>"
+            f"<td>{money(gross_1220)} / {money(gross_1250)} CUP</td>"
+            f"<td>{html.escape(offer['uuid'])}</td></tr>"
         )
+
     text += [
         "",
-        "Los márgenes son brutos: no descuentan comisiones, retiro ni otros gastos y no garantizan que puedas vender a esos precios.",
-        "Este monitor solo consulta y avisa. No compra, vende, retira ni mueve fondos.",
-        "La meta de 100 QUSD no se actualiza automáticamente con compras hechas manualmente.",
-        "Comprueba la oferta, el importe, el vendedor y las condiciones en QvaPay antes de decidir.",
+        "La evaluación del vendedor es una orientación basada en KYC, verificaciones, valoraciones y operaciones visibles en QvaPay; no garantiza honestidad ni que la operación vaya a completarse.",
+        "El margen de reventa es bruto, no descuenta comisiones ni otros gastos y no garantiza que exista comprador a esos precios.",
+        "El monitor solo consulta y avisa. No compra, vende, toma ofertas, retira ni mueve fondos.",
+        "Comprueba siempre que la oferta siga abierta y verifica el pago directamente en tu cuenta antes de entregar o liberar dinero.",
     ]
+
+    market_html = "<p>No hay ofertas visibles.</p>"
+    if stats["count"]:
+        bucket_html = "".join(
+            f"<li>{money(b['price'], 0)} CUP: {b['count']} ofertas; {money(b['available'])} QUSD disponibles</li>"
+            for b in stats["buckets"]
+        )
+        market_html = (
+            f"<p><b>{stats['count']}</b> ofertas abiertas revisadas.<br>"
+            f"Mínimo/máximo: {money(stats['min'])}/{money(stats['max'])} CUP/QUSD.<br>"
+            f"Promedio simple: {money(stats['mean'])} (redondeado: <b>{money(stats['mean_rounded'], 0)}</b>).<br>"
+            f"Mediana: {money(stats['median'])} (redondeada: <b>{money(stats['median_rounded'], 0)}</b>).<br>"
+            f"Promedio ponderado: {money(stats['weighted'])} (redondeado: <b>{money(stats['weighted_rounded'], 0)}</b>).</p>"
+            f"<p>Tramos más frecuentes (redondeados a 25 CUP):</p><ul>{bucket_html}</ul>"
+        )
     html_body = (
-        "<h2>Ofertas QUSD/CUP encontradas</h2>"
-        f"<p>Límite: <b>{money(PRICE_LIMIT)} CUP/QUSD</b>. Meta para Central One: <b>100 QUSD</b>.</p>"
+        "<h2>Alertas de compra QUSD/CUP</h2>"
+        f"<p>Filtro: hasta <b>{money(PRICE_LIMIT, 0)} CUP/QUSD</b> y al menos "
+        f"<b>{money(MIN_AVAILABLE, 0)} QUSD disponibles</b> por oferta.</p>"
+        "<h3>Resumen de todas las ofertas abiertas de venta QUSD en CUP</h3>"
+        f"{market_html}"
+        "<h3>Ofertas que cumplen las condiciones</h3>"
         "<table border='1' cellpadding='7' cellspacing='0'><thead><tr>"
-        "<th>UUID</th><th>CUP/QUSD</th><th>Disponible</th><th>Coste CUP</th>"
-        "<th>Vendedor / valoración</th><th>Margen bruto a 1.220 / 1.250</th>"
-        "</tr></thead><tbody>" + "".join(rows) + "</tbody></table>"
-        "<p>Los márgenes son antes de comisiones y otros gastos. No garantizan una venta.</p>"
-        "<p>El monitor es solo de lectura; no compra, vende, retira ni mueve fondos. "
-        "La meta de 100 QUSD no se actualiza con compras manuales.</p>"
-        "<p>Comprueba los datos directamente en QvaPay antes de decidir.</p>"
+        "<th>Vendedor</th><th>CUP/QUSD</th><th>QUSD disponibles</th><th>Coste total</th>"
+        "<th>Señales públicas del vendedor</th><th>Margen bruto hipotético 1.220/1.250</th><th>UUID</th>"
+        "</tr></thead><tbody>" + "".join(html_rows) + "</tbody></table>"
+        "<p>La evaluación del vendedor es orientativa; no garantiza honestidad ni resultado. "
+        "El margen es bruto y no descuenta comisiones ni garantiza comprador.</p>"
+        "<p>Este monitor solo consulta y avisa. No compra, vende, toma ofertas ni mueve fondos. "
+        "Verifica siempre la oferta directamente en QvaPay.</p>"
     )
     return subject, "\n".join(text), html_body
 
@@ -235,18 +421,29 @@ def main() -> None:
     if not qva_token or not github_token:
         raise RuntimeError("Falta QVAPAY_API_TOKEN o el token interno del workflow.")
 
-    raw = get_offers(qva_token)
-    offers = [o for o in (normalize(x) for x in raw) if o and o["uuid"] and o["price"] <= PRICE_LIMIT]
-    offers.sort(key=lambda o: (o["price"], -o["available"]))
+    raw_rows = get_all_offers(qva_token)
+    all_offers = [o for o in (normalize(row) for row in raw_rows) if o and o["uuid"]]
+    stats = market_statistics(all_offers)
+
+    eligible = [
+        offer for offer in all_offers
+        if offer["price"] <= PRICE_LIMIT and offer["available"] >= MIN_AVAILABLE
+    ]
+    eligible.sort(key=lambda offer: (offer["price"], -offer["available"]))
 
     state, sha = load_state(github_token)
     known = state.setdefault("offers", {})
-    alerts = [o for o in offers if should_alert(o, known.get(o["uuid"]))]
-    print(f"Revisadas: {len(raw)} | bajo el límite: {len(offers)} | nuevas alertas: {len(alerts)}")
+    alerts = [offer for offer in eligible if should_alert(offer, known.get(offer["uuid"]))]
+
+    print(
+        f"Ofertas leídas: {len(all_offers)} | "
+        f"mercado: {stats.get('count', 0)} | "
+        f"cumplen filtros: {len(eligible)} | alertas nuevas/actualizadas: {len(alerts)}"
+    )
     if not alerts:
         return
 
-    subject, text_body, html_body = build_message(alerts)
+    subject, text_body, html_body = build_message(alerts, stats)
     send_email(resend_key, recipient, subject, text_body, html_body)
 
     stamp = now_utc()
@@ -256,10 +453,11 @@ def main() -> None:
             "available": str(offer["available"].quantize(Decimal("0.01"))),
             "alerted_at": stamp,
         }
-    if len(known) > 1000:
-        ordered = sorted(known.items(), key=lambda x: x[1].get("alerted_at", ""), reverse=True)
-        state["offers"] = dict(ordered[:1000])
+    if len(known) > 2000:
+        ordered = sorted(known.items(), key=lambda item: item[1].get("alerted_at", ""), reverse=True)
+        state["offers"] = dict(ordered[:2000])
     state["last_alert_at"] = stamp
+    state["last_market_count"] = stats["count"]
     save_state(github_token, state, sha)
     print(f"Enviado un correo con {len(alerts)} oferta(s).")
 
