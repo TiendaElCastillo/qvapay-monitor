@@ -581,6 +581,198 @@ def daily_digest_due(state: dict[str, Any], now: datetime | None = None) -> bool
         return False
     return state.get("last_market_digest_local_date") != local_now.date().isoformat()
 
+def record_daily_market_snapshot(
+    state: dict[str, Any],
+    stats: dict[str, Any],
+    eligible_count: int,
+    now: datetime | None = None,
+) -> bool:
+    """Guarda una fotografía diaria del mercado desde las 18:00 de Cuba."""
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    local_now = current.astimezone(ZoneInfo(DAILY_DIGEST_TIMEZONE))
+    if local_now.hour < 18:
+        return False
+
+    local_date = local_now.date().isoformat()
+    history = state.setdefault("market_price_history", [])
+    if history and history[-1].get("date") == local_date:
+        return False
+
+    snapshot: dict[str, Any] = {
+        "date": local_date,
+        "count": int(stats.get("count") or 0),
+        "eligible_count": int(eligible_count),
+    }
+    for key in ("min", "median", "weighted"):
+        value = stats.get(key)
+        snapshot[key] = str(value) if value is not None else None
+
+    history.append(snapshot)
+    state["market_price_history"] = history[-90:]
+    return True
+
+
+def due_price_trend_period(
+    state: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """Devuelve el periodo de comparación cuando han transcurrido al menos cinco días."""
+    history = state.get("market_price_history", [])
+    if len(history) < 2:
+        return None
+
+    latest = history[-1]
+    latest_date = datetime.fromisoformat(latest["date"]).date()
+    last_report_date_text = state.get("last_market_trend_report_local_date")
+
+    if last_report_date_text:
+        anchor_date = datetime.fromisoformat(last_report_date_text).date()
+        candidates = [
+            item for item in history
+            if datetime.fromisoformat(item["date"]).date() <= anchor_date
+        ]
+        baseline = candidates[-1] if candidates else history[0]
+    else:
+        baseline = history[0]
+        anchor_date = datetime.fromisoformat(baseline["date"]).date()
+
+    if (latest_date - anchor_date).days < 5 or latest["date"] == baseline["date"]:
+        return None
+    return baseline, latest
+
+
+def price_change_text(before: Any, after: Any) -> str:
+    previous = number(before)
+    current = number(after)
+    if previous is None or current is None:
+        return "Sin datos suficientes para comparar"
+
+    difference = current - previous
+    if previous == 0:
+        percent_text = "porcentaje no calculable"
+    else:
+        percent = difference / previous * Decimal("100")
+        percent_text = f"{percent:+.2f}%"
+
+    if difference > 0:
+        movement = f"aumentó {money(difference, 2)} CUP/QUSD"
+    elif difference < 0:
+        movement = f"disminuyó {money(abs(difference), 2)} CUP/QUSD"
+    else:
+        movement = "se mantuvo sin cambios"
+    return (
+        f"{money(previous, 2)} → {money(current, 2)} CUP/QUSD; "
+        f"{movement} ({percent_text})"
+    )
+
+
+def build_price_trend_message(
+    baseline: dict[str, Any],
+    current: dict[str, Any],
+    price_limit: Decimal = PRICE_LIMIT,
+) -> tuple[str, str, str]:
+    start_date = baseline["date"]
+    end_date = current["date"]
+    try:
+        days = (datetime.fromisoformat(end_date).date()
+                - datetime.fromisoformat(start_date).date()).days
+    except (TypeError, ValueError):
+        days = 5
+
+    subject = f"QUSD: movimiento del precio en {days} días"
+    eligible_count = int(current.get("eligible_count") or 0)
+    median_now = number(current.get("median"))
+    weighted_now = number(current.get("weighted"))
+
+    if eligible_count > 0:
+        decision = (
+            f"MANTENER EL LÍMITE POR AHORA: todavía hay {eligible_count} oferta(s) "
+            f"que cumplen el máximo de {money(price_limit, 0)} CUP/QUSD "
+            f"y el mínimo de {money(MIN_AVAILABLE, 0)} QUSD."
+        )
+    elif (median_now is not None and weighted_now is not None
+          and median_now > price_limit and weighted_now > price_limit):
+        decision = (
+            "REVISAR SI CONVIENE SUBIR EL LÍMITE: tanto la mediana como el precio "
+            "ponderado están por encima del máximo actual y no hay ofertas que "
+            "cumplan los dos filtros. No lo subas sin comprobar primero el margen "
+            "de reventa y las comisiones."
+        )
+    elif median_now is not None and weighted_now is not None:
+        decision = (
+            "MANTENER Y OBSERVAR: los indicadores generales no muestran todavía "
+            "una razón suficiente para subir el máximo actual."
+        )
+    else:
+        decision = (
+            "SIN CONCLUSIÓN: faltan precios comparables en el mercado para decidir "
+            "si conviene modificar el límite."
+        )
+
+    lines = [
+        "TIENDA EL CASTILLO · SEGUIMIENTO DE PRECIO QUSD/CUP",
+        "",
+        f"Periodo comparado: {start_date} → {end_date} ({days} días).",
+        "",
+        "MOVIMIENTO DEL MERCADO",
+        f"Mediana del mercado: {price_change_text(baseline.get('median'), current.get('median'))}",
+        f"Precio ponderado por cantidad: {price_change_text(baseline.get('weighted'), current.get('weighted'))}",
+        f"Oferta más barata: {price_change_text(baseline.get('min'), current.get('min'))}",
+        "",
+        "SITUACIÓN ACTUAL",
+        f"Ofertas abiertas encontradas: {current.get('count', 0)}",
+        f"Ofertas que cumplen tus filtros: {eligible_count}",
+        f"Límite de compra configurado: {money(price_limit, 0)} CUP/QUSD",
+        f"Cantidad mínima por oferta: {money(MIN_AVAILABLE, 0)} QUSD",
+        "",
+        "ORIENTACIÓN SOBRE EL LÍMITE",
+        decision,
+        "",
+        "Este informe compara precios publicados en QvaPay; no garantiza que una oferta siga disponible ni que un vendedor complete la operación. El límite de alertas no se modifica automáticamente.",
+    ]
+    text_body = "\n".join(lines)
+
+    metric_rows = []
+    for label, key in (
+        ("Mediana del mercado", "median"),
+        ("Precio ponderado por cantidad", "weighted"),
+        ("Oferta más barata", "min"),
+    ):
+        metric_rows.append(
+            "<tr>"
+            f"<td style='padding:9px 7px;border-bottom:1px solid #e5eaf0;'>{html.escape(label)}</td>"
+            f"<td style='padding:9px 7px;border-bottom:1px solid #e5eaf0;text-align:right;'>{html.escape(price_change_text(baseline.get(key), current.get(key)))}</td>"
+            "</tr>"
+        )
+
+    html_body = (
+        "<!doctype html><html><body style='margin:0;padding:14px 8px;background:#eef3f8;font-family:Arial,Helvetica,sans-serif;color:#1b2d45;'>"
+        "<table role='presentation' align='center' width='100%' cellpadding='0' cellspacing='0' style='max-width:620px;background:#ffffff;border:1px solid #e0e7ef;border-radius:14px;'>"
+        "<tr><td style='padding:20px 18px;'>"
+        "<div style='font-size:11px;letter-spacing:1px;color:#55708d;font-weight:700;'>TIENDA EL CASTILLO · SEGUIMIENTO DE MERCADO</div>"
+        "<h2 style='margin:7px 0 8px;font-size:22px;color:#183b63;'>Movimiento del precio QUSD/CUP</h2>"
+        f"<div style='font-size:13px;color:#617187;margin-bottom:16px;'>Periodo: {html.escape(start_date)} → {html.escape(end_date)} · {days} días</div>"
+        "<h3 style='font-size:15px;color:#183b63;margin:16px 0 8px;'>Variación de precios</h3>"
+        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='font-size:13px;color:#35465d;'>"
+        + "".join(metric_rows) +
+        "</table>"
+        "<h3 style='font-size:15px;color:#183b63;margin:20px 0 8px;'>Situación actual</h3>"
+        "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='font-size:13px;color:#35465d;'>"
+        f"<tr><td style='padding:5px 0;'>Ofertas abiertas</td><td align='right'><b>{int(current.get('count') or 0)}</b></td></tr>"
+        f"<tr><td style='padding:5px 0;'>Ofertas dentro de tus filtros</td><td align='right'><b>{eligible_count}</b></td></tr>"
+        f"<tr><td style='padding:5px 0;'>Límite actual</td><td align='right'><b>{money(price_limit, 0)} CUP/QUSD</b></td></tr>"
+        "</table>"
+        "<div style='margin-top:18px;padding:13px 14px;background:#edf4fb;border-radius:10px;'>"
+        "<div style='font-size:13px;font-weight:800;color:#183b63;margin-bottom:6px;'>Orientación sobre el límite</div>"
+        f"<div style='font-size:13px;line-height:1.5;color:#35465d;'>{html.escape(decision)}</div>"
+        "</div>"
+        "<div style='padding:15px 0 0;font-size:12px;line-height:1.5;color:#64748b;'>Comparación de precios publicados; no garantiza disponibilidad ni entrega. El límite de alertas no se modifica automáticamente. Antes de subirlo, comprueba margen de reventa y comisiones.</div>"
+        "</td></tr></table></body></html>"
+    )
+    return subject, text_body, html_body
+
+
 
 def main() -> None:
     gmail_password = os.getenv("GMAIL_APP_PASSWORD", "").strip()
@@ -615,39 +807,58 @@ def main() -> None:
     force_market_report = os.getenv("FORCE_MARKET_REPORT", "").lower() == "true"
     send_daily_digest = daily_digest_due(state) or force_market_report
 
+    snapshot_added = record_daily_market_snapshot(state, stats, len(eligible))
+    trend_period = due_price_trend_period(state)
+
     print(
         f"Ofertas leídas: {len(all_offers)} | "
         f"precio ≤ {money(PRICE_LIMIT, 0)}: {len(price_matches)} | "
         f"disponibilidad ≥ {money(MIN_AVAILABLE, 0)}: {len(quantity_matches)} | "
         f"cumplen ambos filtros: {len(eligible)} | "
         f"alertas nuevas/actualizadas: {len(alerts)} | "
-        f"resumen diario debido: {send_daily_digest}"
+        f"resumen diario debido: {send_daily_digest} | "
+        f"muestra diaria guardada: {snapshot_added} | "
+        f"informe de tendencia debido: {trend_period is not None}"
     )
-    if not alerts and not send_daily_digest:
-        return
-
-    subject, text_body, html_body = build_message(alerts, stats, all_offers)
-    send_email(gmail_password, recipient, subject, text_body, html_body)
 
     stamp = now_utc()
-    if send_daily_digest:
-        state["last_market_digest_at"] = stamp
-        state["last_market_digest_local_date"] = datetime.now(
-            ZoneInfo(DAILY_DIGEST_TIMEZONE)
-        ).date().isoformat()
-    for offer in alerts:
-        known[offer["uuid"]] = {
-            "price": str(offer["price"].quantize(Decimal("0.01"))),
-            "available": str(offer["available"].quantize(Decimal("0.01"))),
-            "alerted_at": stamp,
-        }
-    if len(known) > 2000:
-        ordered = sorted(known.items(), key=lambda item: item[1].get("alerted_at", ""), reverse=True)
-        state["offers"] = dict(ordered[:2000])
-    state["last_alert_at"] = stamp
-    state["last_market_count"] = stats["count"]
-    save_state(github_token, state, sha)
-    print(f"Enviado un correo con {len(alerts)} oferta(s).")
+    if alerts or send_daily_digest:
+        subject, text_body, html_body = build_message(alerts, stats, all_offers)
+        send_email(gmail_password, recipient, subject, text_body, html_body)
+        if send_daily_digest:
+            state["last_market_digest_at"] = stamp
+            state["last_market_digest_local_date"] = datetime.now(
+                ZoneInfo(DAILY_DIGEST_TIMEZONE)
+            ).date().isoformat()
+        for offer in alerts:
+            known[offer["uuid"]] = {
+                "price": str(offer["price"].quantize(Decimal("0.01"))),
+                "available": str(offer["available"].quantize(Decimal("0.01"))),
+                "alerted_at": stamp,
+            }
+        if len(known) > 2000:
+            ordered = sorted(known.items(), key=lambda item: item[1].get("alerted_at", ""), reverse=True)
+            state["offers"] = dict(ordered[:2000])
+        if alerts:
+            state["last_alert_at"] = stamp
+        state["last_market_count"] = stats["count"]
+
+    if trend_period is not None:
+        baseline, current_snapshot = trend_period
+        trend_subject, trend_text, trend_html = build_price_trend_message(
+            baseline, current_snapshot
+        )
+        send_email(gmail_password, recipient, trend_subject, trend_text, trend_html)
+        state["last_market_trend_report_local_date"] = current_snapshot["date"]
+
+    if snapshot_added or alerts or send_daily_digest or trend_period is not None:
+        save_state(github_token, state, sha)
+    if alerts or send_daily_digest or trend_period is not None:
+        print(
+            f"Envío completado: {len(alerts)} alerta(s), "
+            f"resumen diario={send_daily_digest}, "
+            f"informe de tendencia={trend_period is not None}."
+        )
 
 
 if __name__ == "__main__":
