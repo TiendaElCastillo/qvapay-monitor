@@ -1,5 +1,6 @@
 import importlib.util
 import unittest
+from datetime import datetime
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -59,18 +60,27 @@ class MonitorTests(unittest.TestCase):
         item = monitor.normalize(row)
         self.assertFalse(monitor.meets_buy_filter(item))
 
-    def test_daily_digest_is_due_when_no_previous_digest_exists(self):
-        self.assertTrue(monitor.daily_digest_due({}))
+    def test_daily_digest_is_not_due_before_six_pm_in_havana(self):
+        local_tz = monitor.ZoneInfo(monitor.DAILY_DIGEST_TIMEZONE)
+        before_six = datetime(2026, 12, 4, 17, 59, tzinfo=local_tz)
+        self.assertFalse(monitor.daily_digest_due({}, before_six))
 
-    def test_daily_digest_is_not_repeated_within_24_hours(self):
-        from datetime import datetime, timedelta, timezone
-        recent = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
-        self.assertFalse(monitor.daily_digest_due({"last_market_digest_at": recent}))
+    def test_daily_digest_is_due_at_six_pm_in_havana(self):
+        local_tz = monitor.ZoneInfo(monitor.DAILY_DIGEST_TIMEZONE)
+        at_six = datetime(2026, 12, 4, 18, 0, tzinfo=local_tz)
+        self.assertTrue(monitor.daily_digest_due({}, at_six))
 
-    def test_daily_digest_becomes_due_after_24_hours(self):
-        from datetime import datetime, timedelta, timezone
-        old = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
-        self.assertTrue(monitor.daily_digest_due({"last_market_digest_at": old}))
+    def test_daily_digest_is_not_repeated_on_the_same_local_date(self):
+        local_tz = monitor.ZoneInfo(monitor.DAILY_DIGEST_TIMEZONE)
+        later = datetime(2026, 12, 4, 19, 0, tzinfo=local_tz)
+        state = {"last_market_digest_local_date": "2026-12-04"}
+        self.assertFalse(monitor.daily_digest_due(state, later))
+
+    def test_daily_digest_becomes_due_again_the_next_local_day(self):
+        local_tz = monitor.ZoneInfo(monitor.DAILY_DIGEST_TIMEZONE)
+        next_day = datetime(2026, 12, 5, 18, 0, tzinfo=local_tz)
+        state = {"last_market_digest_local_date": "2026-12-04"}
+        self.assertTrue(monitor.daily_digest_due(state, next_day))
 
     def test_market_statistics_include_all_prices_and_rounded_summary(self):
         offers = [
