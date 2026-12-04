@@ -45,12 +45,12 @@ jobs:
         id: config
         env:
           QVAPAY_API_TOKEN: ${{ secrets.QVAPAY_API_TOKEN }}
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
         run: |
-          if [ -z "$RESEND_API_KEY" ] || [ -z "$ALERT_EMAIL" ]; then
+          if [ -z "$GMAIL_APP_PASSWORD" ] || [ -z "$ALERT_EMAIL" ]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Falta configurar RESEND_API_KEY y ALERT_EMAIL. El monitor no enviará correos todavía."
+            echo "::notice::Falta configurar GMAIL_APP_PASSWORD y ALERT_EMAIL. El monitor no enviará correos todavía."
           elif [ "${{ inputs.test_email }}" != "true" ] && [ -z "$QVAPAY_API_TOKEN" ]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Falta configurar QVAPAY_API_TOKEN. El monitor no consultará QvaPay todavía."
@@ -61,7 +61,7 @@ jobs:
       - name: Enviar correo de prueba
         if: ${{ steps.config.outputs.ready == 'true' && github.event_name == 'workflow_dispatch' && inputs.test_email }}
         env:
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
         run: python monitor.py --test-email
 
@@ -69,7 +69,7 @@ jobs:
         if: ${{ steps.config.outputs.ready == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.test_email) }}
         env:
           QVAPAY_API_TOKEN: ${{ secrets.QVAPAY_API_TOKEN }}
-          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
           GH_STATE_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
