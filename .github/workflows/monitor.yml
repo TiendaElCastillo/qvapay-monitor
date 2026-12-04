@@ -46,7 +46,7 @@ jobs:
         env:
           QVAPAY_API_TOKEN: ${{ secrets.QVAPAY_API_TOKEN }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          ALERT_EMAIL: enelisrivero@gmail.com
         run: |
           if [ -z "$GMAIL_APP_PASSWORD" ] || [ -z "$ALERT_EMAIL" ]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -62,7 +62,7 @@ jobs:
         if: ${{ steps.config.outputs.ready == 'true' && github.event_name == 'workflow_dispatch' && inputs.test_email }}
         env:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          ALERT_EMAIL: enelisrivero@gmail.com
         run: python monitor.py --test-email
 
       - name: Revisar ofertas QUSD/CUP
@@ -70,10 +70,11 @@ jobs:
         env:
           QVAPAY_API_TOKEN: ${{ secrets.QVAPAY_API_TOKEN }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          ALERT_EMAIL: enelisrivero@gmail.com
           GH_STATE_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
           QUSD_PRICE_LIMIT: "1125"
           QUSD_MIN_AVAILABLE: "5"
+          FORCE_MARKET_REPORT: "true"
         run: python monitor.py
