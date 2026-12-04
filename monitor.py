@@ -8,11 +8,13 @@ import html
 import json
 import math
 import os
+import smtplib
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from email.message import EmailMessage
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
@@ -21,7 +23,7 @@ REPOSITORY = os.getenv("GITHUB_REPOSITORY", "TiendaElCastillo/qvapay-monitor")
 BRANCH = os.getenv("GITHUB_REF_NAME", "main")
 STATE_PATH = "data/seen_offers.json"
 QVA_API = "https://api.qvapay.com/p2p"
-RESEND_API = "https://api.resend.com/emails"
+GMAIL_USER = os.getenv("GMAIL_USER", "tiendaelcastillo.recargas@gmail.com").strip()
 PRICE_LIMIT = Decimal(os.getenv("QUSD_PRICE_LIMIT", "1125"))
 MIN_AVAILABLE = Decimal(os.getenv("QUSD_MIN_AVAILABLE", "5"))
 PAGE_SIZE = 100
@@ -546,18 +548,25 @@ def build_message(
     )
     return subject, "\n".join(text), html_body
 
-def send_email(api_key: str, recipient: str, subject: str, text: str, html_body: str) -> None:
-    request_json(RESEND_API, {
-        "Authorization": f"Bearer {api_key}",
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-    }, method="POST", body={
-        "from": os.getenv("RESEND_FROM_EMAIL", "Alertas QUSD <onboarding@resend.dev>"),
-        "to": [recipient],
-        "subject": subject,
-        "text": text,
-        "html": html_body,
-    })
+def send_email(app_password: str, recipient: str, subject: str, text: str, html_body: str) -> None:
+    """Envía el correo mediante Gmail SMTP con contraseña de aplicación."""
+    if not GMAIL_USER or not app_password or not recipient:
+        raise RuntimeError("Falta GMAIL_USER, GMAIL_APP_PASSWORD o ALERT_EMAIL.")
+    message = EmailMessage()
+    message["From"] = f"Tienda El Castillo <{GMAIL_USER}>"
+    message["To"] = recipient
+    message["Subject"] = subject
+    message.set_content(text)
+    message.add_alternative(html_body, subtype="html")
+    try:
+        with smtplib.SMTP("smtp.gmail.com", 587, timeout=30) as smtp:
+            smtp.ehlo()
+            smtp.starttls()
+            smtp.ehlo()
+            smtp.login(GMAIL_USER, app_password)
+            smtp.send_message(message)
+    except (smtplib.SMTPException, OSError) as exc:
+        raise RuntimeError(f"No se pudo enviar el correo por Gmail: {exc}") from None
 
 
 def daily_digest_due(state: dict[str, Any]) -> bool:
@@ -574,13 +583,13 @@ def daily_digest_due(state: dict[str, Any]) -> bool:
 
 
 def main() -> None:
-    resend_key = os.getenv("RESEND_API_KEY", "").strip()
+    gmail_password = os.getenv("GMAIL_APP_PASSWORD", "").strip()
     recipient = os.getenv("ALERT_EMAIL", "").strip()
-    if not resend_key or not recipient:
-        raise RuntimeError("Faltan RESEND_API_KEY o ALERT_EMAIL en los secretos de GitHub.")
+    if not gmail_password or not recipient:
+        raise RuntimeError("Faltan GMAIL_APP_PASSWORD o ALERT_EMAIL en los secretos de GitHub.")
 
     if "--test-email" in sys.argv:
-        send_email(resend_key, recipient, "Prueba del monitor QUSD de QvaPay",
+        send_email(gmail_password, recipient, "Prueba del monitor QUSD de QvaPay",
                    "El correo del monitor funciona. Este mensaje no es una alerta de compra.",
                    "<p>El correo del monitor funciona.</p><p>Este mensaje no es una alerta de compra.</p>")
         print("Correo de prueba enviado.")
@@ -618,7 +627,7 @@ def main() -> None:
         return
 
     subject, text_body, html_body = build_message(alerts, stats, all_offers)
-    send_email(resend_key, recipient, subject, text_body, html_body)
+    send_email(gmail_password, recipient, subject, text_body, html_body)
 
     stamp = now_utc()
     state["last_market_digest_at"] = stamp
