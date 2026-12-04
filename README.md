@@ -39,21 +39,20 @@ En GitHub abre **Settings → Secrets and variables → Actions → New reposito
 | Nombre | Valor |
 |---|---|
 | `QVAPAY_API_TOKEN` | Token de QvaPay con permiso **solo `p2p:read`**. No uses el token de inicio de sesión ni marques permisos de compra, venta, transferencia o retiro. |
-| `RESEND_API_KEY` | Clave API de Resend creada con permiso **Sending access** (solo enviar correos, no Full access). |
+| `GMAIL_APP_PASSWORD` | Contraseña de aplicación de Google creada con la verificación en dos pasos activa. No uses tu contraseña normal de Gmail. |
 | `ALERT_EMAIL` | Tu dirección privada de correo para recibir las alertas. Añádela solo como secreto; no la escribas en los archivos públicos. |
 
 El workflow usa el `GITHUB_TOKEN` temporal de GitHub para guardar el registro de ofertas; no hay que crearlo manualmente.
 
-El remitente inicial es `Alertas QUSD <onboarding@resend.dev>`. En Resend puede ser necesario verificar el correo de destino y completar la configuración de envío. Para usar un remitente propio, Resend requiere verificar un dominio.
+El remitente es la cuenta `tiendaelcastillo.recargas@gmail.com`, configurada en el workflow mediante `GMAIL_USER`. El envío utiliza Gmail SMTP (smtp.gmail.com, puerto 587, STARTTLS). La contraseña de aplicación se guarda únicamente en el secreto `GMAIL_APP_PASSWORD`.
 
 ## Prueba del correo
 Después de añadir los secretos, abre **Actions → Monitor QUSD QvaPay → Run workflow**, marca **Enviar un correo de prueba** y ejecuta el workflow. Esa opción envía un mensaje de prueba y no consulta ni opera en QvaPay.
 
-Si no marcas la prueba, la ejecución manual consulta el mercado. El horario automático está configurado cada cinco minutos, pero GitHub puede retrasar ejecuciones programadas y no garantiza alertas instantáneas.
+Si no marcas la prueba, la ejecución manual consulta el mercado. El horario automático está configurado cada cinco minutos, empezando en el minuto 2 de cada hora (2, 7, 12, 17…). GitHub puede retrasar o incluso omitir ejecuciones programadas durante periodos de alta carga; no garantiza alertas instantáneas.
 
 ## Fuentes oficiales
 - QvaPay: https://www.qvapay.com/docs/p2p/list
 - QvaPay detalle de ofertas: https://www.qvapay.com/docs/p2p/detail
 - QvaPay tokens: https://www.qvapay.com/docs/auth/tokens
-- Resend: https://resend.com/pricing
 - GitHub Actions: https://docs.github.com/en/actions
