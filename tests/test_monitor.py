@@ -82,6 +82,68 @@ class MonitorTests(unittest.TestCase):
         state = {"last_market_digest_local_date": "2026-12-04"}
         self.assertTrue(monitor.daily_digest_due(state, next_day))
 
+    def test_daily_snapshot_is_recorded_only_once_after_six_pm(self):
+        local_tz = monitor.ZoneInfo(monitor.DAILY_DIGEST_TIMEZONE)
+        before_six = datetime(2026, 12, 4, 17, 59, tzinfo=local_tz)
+        after_six = datetime(2026, 12, 4, 18, 2, tzinfo=local_tz)
+        state = {}
+        stats = {"count": 2, "min": Decimal("1100"), "median": Decimal("1120"),
+                 "weighted": Decimal("1115")}
+        self.assertFalse(monitor.record_daily_market_snapshot(state, stats, 1, before_six))
+        self.assertTrue(monitor.record_daily_market_snapshot(state, stats, 1, after_six))
+        self.assertFalse(monitor.record_daily_market_snapshot(state, stats, 1, after_six))
+        self.assertEqual(len(state["market_price_history"]), 1)
+        self.assertEqual(state["market_price_history"][0]["date"], "2026-12-04")
+
+    def test_price_trend_waits_five_days_and_compares_last_report_anchor(self):
+        state = {"market_price_history": [
+            {"date": "2026-12-04", "count": 10, "min": "1100", "median": "1120", "weighted": "1125"},
+            {"date": "2026-12-05", "count": 10, "min": "1110", "median": "1130", "weighted": "1135"},
+            {"date": "2026-12-06", "count": 10, "min": "1120", "median": "1140", "weighted": "1145"},
+            {"date": "2026-12-07", "count": 10, "min": "1130", "median": "1150", "weighted": "1155"},
+            {"date": "2026-12-08", "count": 10, "min": "1140", "median": "1160", "weighted": "1165"},
+        ]}
+        self.assertIsNone(monitor.due_price_trend_period(state))
+        state["market_price_history"].append(
+            {"date": "2026-12-09", "count": 10, "min": "1150", "median": "1170", "weighted": "1175"}
+        )
+        baseline, latest = monitor.due_price_trend_period(state)
+        self.assertEqual(baseline["date"], "2026-12-04")
+        self.assertEqual(latest["date"], "2026-12-09")
+
+        state["last_market_trend_report_local_date"] = "2026-12-09"
+        state["market_price_history"].append(
+            {"date": "2026-12-14", "count": 10, "min": "1160", "median": "1180", "weighted": "1185"}
+        )
+        baseline, latest = monitor.due_price_trend_period(state)
+        self.assertEqual(baseline["date"], "2026-12-09")
+        self.assertEqual(latest["date"], "2026-12-14")
+
+    def test_price_change_reports_increase_decrease_and_percentage(self):
+        self.assertIn("aumentó 20,00 CUP/QUSD (+1.79%)",
+                      monitor.price_change_text("1120", "1140"))
+        self.assertIn("disminuyó 20,00 CUP/QUSD (-1.79%)",
+                      monitor.price_change_text("1120", "1100"))
+
+    def test_price_trend_recommends_review_when_market_exceeds_limit_without_eligible_offers(self):
+        baseline = {"date": "2026-12-04", "count": 12, "eligible_count": 1,
+                    "min": "1120", "median": "1130", "weighted": "1130"}
+        current = {"date": "2026-12-09", "count": 20, "eligible_count": 0,
+                   "min": "1140", "median": "1160", "weighted": "1155"}
+        subject, plain, html_body = monitor.build_price_trend_message(baseline, current)
+        self.assertIn("QUSD: movimiento del precio en 5 días", subject)
+        self.assertIn("aumentó 30,00 CUP/QUSD (+2.65%)", plain)
+        self.assertIn("REVISAR SI CONVIENE SUBIR EL LÍMITE", plain)
+        self.assertIn("REVISAR SI CONVIENE SUBIR EL LÍMITE", html_body)
+
+    def test_price_trend_preserves_limit_when_eligible_offers_exist(self):
+        baseline = {"date": "2026-12-04", "count": 12, "eligible_count": 1,
+                    "min": "1120", "median": "1130", "weighted": "1130"}
+        current = {"date": "2026-12-09", "count": 20, "eligible_count": 2,
+                   "min": "1100", "median": "1135", "weighted": "1130"}
+        _, plain, _ = monitor.build_price_trend_message(baseline, current)
+        self.assertIn("MANTENER EL LÍMITE POR AHORA", plain)
+
     def test_market_statistics_include_all_prices_and_rounded_summary(self):
         offers = [
             monitor.normalize(sample_offer(amount="5", receive="5600", available="5")),
