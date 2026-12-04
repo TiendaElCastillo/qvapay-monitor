@@ -17,6 +17,7 @@ El correo prioriza una conclusión fácil de leer, cuatro cifras de mercado, una
 - Cada alerta incluye el número total de ofertas y el precio mínimo/máximo, promedio simple, mediana y promedio ponderado por QUSD disponible.
 - Incluye todos los tramos de precio del mercado redondeados a 25 CUP, y los promedios/mediana redondeados a 10 CUP.
 - Si no hay ofertas que cumplan los dos filtros, envía un resumen diario del mercado a partir de las **18:00 (6:00 p. m.) en la zona `America/Havana`**. Las alertas de ofertas nuevas o mejoradas que cumplan los filtros siguen enviándose en cuanto se detectan; esos avisos no desplazan el resumen diario.
+- Desde las 18:00 guarda una fotografía diaria del precio mínimo, mediana y promedio ponderado. Cada **5 días**, el primer ciclo disponible envía un correo independiente con cuánto subió o bajó cada indicador (CUP/QUSD y porcentaje), cuántas ofertas cumplen el filtro y una orientación para decidir si conviene revisar el límite. El límite no se modifica automáticamente.
 
 ## Señales públicas del vendedor
 El correo muestra KYC, teléfono verificado, Telegram verificado, valoración media, cantidad de valoraciones y operaciones P2P completadas que QvaPay publique.
