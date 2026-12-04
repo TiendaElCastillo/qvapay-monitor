@@ -16,7 +16,7 @@ El correo prioriza una conclusión fácil de leer, cuatro cifras de mercado, una
 - QvaPay limita el listado a 100 resultados por página y recomienda espaciar las consultas. El monitor pagina hasta el total informado; si supera 20 páginas, se detiene y falla en vez de enviar un informe incompleto como completo.
 - Cada alerta incluye el número total de ofertas y el precio mínimo/máximo, promedio simple, mediana y promedio ponderado por QUSD disponible.
 - Incluye todos los tramos de precio del mercado redondeados a 25 CUP, y los promedios/mediana redondeados a 10 CUP.
-- Si no hay ofertas que cumplan los dos filtros, envía un único resumen diario del mercado; no envía un correo cada cinco minutos cuando no hay oportunidades.
+- Si no hay ofertas que cumplan los dos filtros, envía un resumen diario del mercado a partir de las **18:00 (6:00 p. m.) en la zona `America/Havana`**. Las alertas de ofertas nuevas o mejoradas que cumplan los filtros siguen enviándose en cuanto se detectan; esos avisos no desplazan el resumen diario.
 
 ## Señales públicas del vendedor
 El correo muestra KYC, teléfono verificado, Telegram verificado, valoración media, cantidad de valoraciones y operaciones P2P completadas que QvaPay publique.
@@ -49,7 +49,7 @@ El remitente es la cuenta `tiendaelcastillo.recargas@gmail.com`, configurada en 
 ## Prueba del correo
 Después de añadir los secretos, abre **Actions → Monitor QUSD QvaPay → Run workflow**, marca **Enviar un correo de prueba** y ejecuta el workflow. Esa opción envía un mensaje de prueba y no consulta ni opera en QvaPay.
 
-Si no marcas la prueba, la ejecución manual consulta el mercado. El horario automático está configurado cada cinco minutos, empezando en el minuto 2 de cada hora (2, 7, 12, 17…). GitHub puede retrasar o incluso omitir ejecuciones programadas durante periodos de alta carga; no garantiza alertas instantáneas.
+Si no marcas la prueba, la ejecución manual consulta el mercado. El horario automático consulta cada cinco minutos, desde el minuto 0 (00, 05, 10…). A partir de las 18:00 hora de Cuba, el primer ciclo disponible envía el resumen del día si aún no se ha enviado. GitHub puede retrasar o incluso omitir ejecuciones programadas durante periodos de alta carga; por eso las 18:00 son la hora objetivo, no una garantía de entrega exacta al minuto.
 
 ## Fuentes oficiales
 - QvaPay: https://www.qvapay.com/docs/p2p/list
