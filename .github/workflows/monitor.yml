@@ -47,7 +47,7 @@ jobs:
           QVAPAY_API_TOKEN: ${{ secrets.QVAPAY_API_TOKEN }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GMAIL_USER: tiendaelcastillo.recargas@gmail.com
-          ALERT_EMAIL: enelisrivero@gmail.com
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
         run: |
           if [ -z "$GMAIL_APP_PASSWORD" ] || [ -z "$ALERT_EMAIL" ]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -64,7 +64,7 @@ jobs:
         env:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GMAIL_USER: tiendaelcastillo.recargas@gmail.com
-          ALERT_EMAIL: enelisrivero@gmail.com
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
         run: python monitor.py --test-email
 
       - name: Revisar ofertas QUSD/CUP
@@ -73,7 +73,7 @@ jobs:
           QVAPAY_API_TOKEN: ${{ secrets.QVAPAY_API_TOKEN }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GMAIL_USER: tiendaelcastillo.recargas@gmail.com
-          ALERT_EMAIL: enelisrivero@gmail.com
+          ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
           GH_STATE_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
