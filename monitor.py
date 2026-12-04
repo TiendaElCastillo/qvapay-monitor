@@ -15,7 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from email.message import EmailMessage
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
@@ -24,6 +24,7 @@ BRANCH = os.getenv("GITHUB_REF_NAME", "main")
 STATE_PATH = "data/seen_offers.json"
 QVA_API = "https://api.qvapay.com/p2p"
 GMAIL_USER = os.getenv("GMAIL_USER", "tiendaelcastillo.recargas@gmail.com").strip()
+DAILY_DIGEST_TIMEZONE = os.getenv("DAILY_DIGEST_TIMEZONE", "America/Havana")
 PRICE_LIMIT = Decimal(os.getenv("QUSD_PRICE_LIMIT", "1125"))
 MIN_AVAILABLE = Decimal(os.getenv("QUSD_MIN_AVAILABLE", "5"))
 PAGE_SIZE = 100
@@ -569,17 +570,15 @@ def send_email(app_password: str, recipient: str, subject: str, text: str, html_
         raise RuntimeError(f"No se pudo enviar el correo por Gmail: {exc}") from None
 
 
-def daily_digest_due(state: dict[str, Any]) -> bool:
-    last_sent = state.get("last_market_digest_at")
-    if not last_sent:
-        return True
-    try:
-        last_dt = datetime.fromisoformat(str(last_sent).replace("Z", "+00:00"))
-        if last_dt.tzinfo is None:
-            last_dt = last_dt.replace(tzinfo=timezone.utc)
-        return datetime.now(timezone.utc) - last_dt >= timedelta(hours=24)
-    except (TypeError, ValueError):
-        return True
+def daily_digest_due(state: dict[str, Any], now: datetime | None = None) -> bool:
+    """Envía el resumen una vez al día, desde las 18:00 de la zona horaria configurada."""
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    local_now = current.astimezone(ZoneInfo(DAILY_DIGEST_TIMEZONE))
+    if local_now.hour < 18:
+        return False
+    return state.get("last_market_digest_local_date") != local_now.date().isoformat()
 
 
 def main() -> None:
@@ -630,7 +629,11 @@ def main() -> None:
     send_email(gmail_password, recipient, subject, text_body, html_body)
 
     stamp = now_utc()
-    state["last_market_digest_at"] = stamp
+    if send_daily_digest:
+        state["last_market_digest_at"] = stamp
+        state["last_market_digest_local_date"] = datetime.now(
+            ZoneInfo(DAILY_DIGEST_TIMEZONE)
+        ).date().isoformat()
     for offer in alerts:
         known[offer["uuid"]] = {
             "price": str(offer["price"].quantize(Decimal("0.01"))),
