@@ -1,7 +1,8 @@
 {
   "offers": {},
   "note": "Solo contiene identificadores y datos públicos de ofertas ya notificadas. Nunca guardar tokens ni claves aquí.",
-  "last_market_digest_at": "2026-12-04T13:19:24+00:00",
-  "last_alert_at": "2026-12-04T13:19:24+00:00",
-  "last_market_count": 61
+  "last_market_digest_at": "2026-12-04T22:07:11+00:00",
+  "last_alert_at": "2026-12-04T22:07:11+00:00",
+  "last_market_count": 53,
+  "last_market_digest_local_date": "2026-12-04"
 }
