@@ -159,13 +159,63 @@
       "price": "1120.00",
       "available": "42.77",
       "alerted_at": "2026-12-10T07:27:34+00:00"
+    },
+    "c6316050-5384-4bd1-9090-fc24fe6a085b": {
+      "price": "1112.00",
+      "available": "7.00",
+      "alerted_at": "2026-12-11T00:30:30+00:00"
+    },
+    "a7cc549c-a140-44ac-a00d-e56d345f753d": {
+      "price": "1114.99",
+      "available": "7.27",
+      "alerted_at": "2026-12-11T00:30:30+00:00"
+    },
+    "8bb7d5f1-572c-46bb-afc5-501e75d05fc3": {
+      "price": "1115.00",
+      "available": "10.00",
+      "alerted_at": "2026-12-11T00:30:30+00:00"
+    },
+    "8448b547-b6a7-41c7-a009-9324f9a5d829": {
+      "price": "1115.00",
+      "available": "10.00",
+      "alerted_at": "2026-12-11T00:30:30+00:00"
+    },
+    "12ee3b4e-e005-413f-a181-65559e8fa84e": {
+      "price": "1120.00",
+      "available": "92.80",
+      "alerted_at": "2026-12-11T00:30:30+00:00"
+    },
+    "fd661af6-483c-49aa-8e7f-8a58875d765e": {
+      "price": "1120.00",
+      "available": "88.00",
+      "alerted_at": "2026-12-11T00:30:30+00:00"
+    },
+    "02776307-3570-4547-b9c4-77514ac44e38": {
+      "price": "1120.00",
+      "available": "74.60",
+      "alerted_at": "2026-12-11T00:30:30+00:00"
+    },
+    "3ecbfa07-0063-4adc-8fb2-feef1d3d3bc5": {
+      "price": "1120.00",
+      "available": "42.77",
+      "alerted_at": "2026-12-11T00:30:30+00:00"
+    },
+    "68756d3f-0c38-4698-a7ce-d3dec8129797": {
+      "price": "1120.78",
+      "available": "66.65",
+      "alerted_at": "2026-12-11T00:30:30+00:00"
+    },
+    "f5b1870c-350d-4586-ab6a-bd5a4147e386": {
+      "price": "1125.00",
+      "available": "6.46",
+      "alerted_at": "2026-12-11T00:30:30+00:00"
     }
   },
   "note": "Solo contiene identificadores y datos públicos de ofertas ya notificadas. Nunca guardar tokens ni claves aquí.",
-  "last_market_digest_at": "2026-12-07T00:12:45+00:00",
-  "last_alert_at": "2026-12-10T07:27:34+00:00",
-  "last_market_count": 66,
-  "last_market_digest_local_date": "2026-12-06",
+  "last_market_digest_at": "2026-12-11T00:30:30+00:00",
+  "last_alert_at": "2026-12-11T00:30:30+00:00",
+  "last_market_count": 57,
+  "last_market_digest_local_date": "2026-12-10",
   "market_price_history": [
     {
       "date": "2026-12-04",
@@ -190,6 +240,15 @@
       "min": "1128",
       "median": "1160",
       "weighted": "1195.024668664753240763771223"
+    },
+    {
+      "date": "2026-12-10",
+      "count": 57,
+      "eligible_count": 10,
+      "min": "1112",
+      "median": "1150",
+      "weighted": "1158.234639565911847225243010"
     }
-  ]
+  ],
+  "last_market_trend_report_local_date": "2026-12-10"
 }
