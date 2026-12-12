@@ -244,12 +244,17 @@
       "price": "1124.00",
       "available": "50.00",
       "alerted_at": "2026-12-11T15:37:25+00:00"
+    },
+    "9147c51a-b928-4f85-91b4-a8b028e0e69e": {
+      "price": "1118.98",
+      "available": "21.89",
+      "alerted_at": "2026-12-12T07:50:29+00:00"
     }
   },
   "note": "Solo contiene identificadores y datos públicos de ofertas ya notificadas. Nunca guardar tokens ni claves aquí.",
   "last_market_digest_at": "2026-12-11T00:30:30+00:00",
-  "last_alert_at": "2026-12-11T15:37:25+00:00",
-  "last_market_count": 55,
+  "last_alert_at": "2026-12-12T07:50:29+00:00",
+  "last_market_count": 47,
   "last_market_digest_local_date": "2026-12-10",
   "market_price_history": [
     {
