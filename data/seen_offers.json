@@ -252,10 +252,10 @@
     }
   },
   "note": "Solo contiene identificadores y datos públicos de ofertas ya notificadas. Nunca guardar tokens ni claves aquí.",
-  "last_market_digest_at": "2026-12-14T01:48:39+00:00",
+  "last_market_digest_at": "2026-12-16T23:24:37+00:00",
   "last_alert_at": "2026-12-12T07:50:29+00:00",
-  "last_market_count": 41,
-  "last_market_digest_local_date": "2026-12-13",
+  "last_market_count": 59,
+  "last_market_digest_local_date": "2026-12-16",
   "market_price_history": [
     {
       "date": "2026-12-04",
@@ -304,7 +304,15 @@
       "min": "1149",
       "median": "1180",
       "weighted": "1189.723336930771743558697735"
+    },
+    {
+      "date": "2026-12-16",
+      "count": 59,
+      "eligible_count": 0,
+      "min": "1139.99",
+      "median": "1160",
+      "weighted": "1169.640372568273703538526820"
     }
   ],
-  "last_market_trend_report_local_date": "2026-12-10"
+  "last_market_trend_report_local_date": "2026-12-16"
 }
