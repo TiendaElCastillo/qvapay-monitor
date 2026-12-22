@@ -28,6 +28,10 @@ GMAIL_USER = os.getenv("GMAIL_USER", "tiendaelcastillo.recargas@gmail.com").stri
 DAILY_DIGEST_TIMEZONE = os.getenv("DAILY_DIGEST_TIMEZONE", "America/Havana")
 PRICE_LIMIT = Decimal(os.getenv("QUSD_PRICE_LIMIT", "1125"))
 MIN_AVAILABLE = Decimal(os.getenv("QUSD_MIN_AVAILABLE", "5"))
+QUSD_PURCHASE_TARGET = Decimal(os.getenv("QUSD_PURCHASE_TARGET", "100"))
+QUSD_WITHDRAWAL_FEE = Decimal(os.getenv("QUSD_WITHDRAWAL_FEE", "1"))
+# Referencia manual de compra directa de USDT por transferencia CUP.
+DIRECT_USDT_CUP_RATE = Decimal(os.getenv("DIRECT_USDT_CUP_RATE", "1200"))
 PAGE_SIZE = 100
 MAX_PAGES_PER_SCAN = 20  # deja margen bajo el límite de 25 consultas/min de QvaPay
 
@@ -145,6 +149,7 @@ def normalize(row: dict[str, Any]) -> dict[str, Any] | None:
     return {
         "uuid": str(row.get("uuid") or ""),
         "price": cup_total / total,
+        "amount": total,
         "available": available,
         "kind": kind,
         "order_min": number(row.get("order_min")),
@@ -248,6 +253,134 @@ def market_statistics(offers: list[dict[str, Any]]) -> dict[str, Any]:
         "weighted_rounded": round_to(weighted, Decimal("10")),
         "buckets": top_buckets,
     }
+
+
+def estimate_wallet_purchase(
+    offers: list[dict[str, Any]],
+    target: Decimal = QUSD_PURCHASE_TARGET,
+    withdrawal_fee: Decimal = QUSD_WITHDRAWAL_FEE,
+    direct_rate: Decimal | None = DIRECT_USDT_CUP_RATE,
+) -> dict[str, Any]:
+    """
+    Estima reunir el objetivo de QUSD con las ofertas visibles más baratas.
+    Las ofertas flexibles admiten compras parciales sujetas a sus límites;
+    las fijas solo se cuentan si se puede tomar el importe completo.
+    """
+    if target <= 0:
+        raise ValueError("El objetivo de compra debe ser mayor que cero.")
+    if withdrawal_fee < 0 or withdrawal_fee >= target:
+        raise ValueError("La comisión debe ser igual o mayor que cero y menor que el objetivo.")
+    if direct_rate is not None and direct_rate <= 0:
+        raise ValueError("La referencia directa de USDT debe ser mayor que cero.")
+
+    net_usdt = target - withdrawal_fee
+    remaining = target
+    total_cost = Decimal("0")
+    allocations: list[dict[str, Any]] = []
+
+    ordered = sorted(
+        offers,
+        key=lambda item: (item["price"], -item["available"]),
+    )
+    for offer in ordered:
+        price = offer.get("price")
+        available = offer.get("available")
+        if price is None or available is None or price <= 0 or available <= 0:
+            continue
+
+        if offer.get("kind") == "flexible":
+            capacity = available
+            order_max = offer.get("order_max")
+            if order_max is not None:
+                capacity = min(capacity, order_max)
+            quantity = min(remaining, capacity)
+            order_min = offer.get("order_min")
+            if quantity <= 0 or (order_min is not None and quantity < order_min):
+                continue
+        else:
+            quantity = offer.get("amount") or available
+            if quantity <= 0 or quantity > available or quantity > remaining:
+                continue
+
+        cost = quantity * price
+        total_cost += cost
+        remaining -= quantity
+        allocations.append({
+            "username": offer.get("username", "Vendedor"),
+            "quantity": quantity,
+            "price": price,
+            "cost": cost,
+        })
+        if remaining == 0:
+            break
+
+    filled = target - remaining
+    complete = remaining == 0
+    effective_rate = total_cost / net_usdt if complete else None
+    direct_cost = net_usdt * direct_rate if complete and direct_rate is not None else None
+    difference = total_cost - direct_cost if direct_cost is not None else None
+
+    return {
+        "complete": complete,
+        "target": target,
+        "fee": withdrawal_fee,
+        "net_usdt": net_usdt,
+        "filled": filled,
+        "remaining": remaining,
+        "total_cost": total_cost,
+        "effective_rate": effective_rate,
+        "direct_rate": direct_rate,
+        "direct_cost": direct_cost,
+        "difference": difference,
+        "allocations": allocations,
+    }
+
+
+def wallet_purchase_summary_lines(estimate: dict[str, Any]) -> list[str]:
+    lines = [
+        f"Objetivo de compra: {money(estimate['target'], 2)} QUSD.",
+        f"Comisión de retiro: {money(estimate['fee'], 2)} QUSD.",
+        f"Recibirías en tu wallet: {money(estimate['net_usdt'], 2)} USDT netos.",
+    ]
+
+    if not estimate["complete"]:
+        lines += [
+            f"Cantidad compatible encontrada: {money(estimate['filled'], 2)} de "
+            f"{money(estimate['target'], 2)} QUSD.",
+            f"Coste estimado de esa cantidad: {money(estimate['total_cost'])} CUP.",
+            "No hay ofertas compatibles suficientes para completar los 100 QUSD; no se calcula un precio final por USDT.",
+        ]
+        return lines
+
+    lines += [
+        f"Coste total estimado por los 100 QUSD: {money(estimate['total_cost'])} CUP.",
+        f"Precio efectivo en tu wallet: {money(estimate['effective_rate'])} CUP por cada USDT neto.",
+    ]
+
+    if estimate.get("direct_rate") is None or estimate.get("direct_cost") is None:
+        lines.append("No hay una referencia configurada para comparar con la compra directa de USDT.")
+        return lines
+
+    lines.append(
+        f"Compra directa de {money(estimate['net_usdt'], 2)} USDT a "
+        f"{money(estimate['direct_rate'])} CUP/USDT: {money(estimate['direct_cost'])} CUP."
+    )
+
+    difference = estimate["difference"]
+    per_usdt = abs(difference) / estimate["net_usdt"]
+    if difference < 0:
+        lines.append(
+            f"MEJOR OPCIÓN: QUSD + retiro. Ahorrarías {money(abs(difference))} CUP "
+            f"en total ({money(per_usdt)} CUP por USDT)."
+        )
+    elif difference > 0:
+        lines.append(
+            f"MEJOR OPCIÓN: comprar USDT directamente. Ahorrarías {money(difference)} CUP "
+            f"en total ({money(per_usdt)} CUP por USDT)."
+        )
+    else:
+        lines.append("AMBAS OPCIONES COSTARÍAN LO MISMO con las tarifas usadas.")
+    return lines
 
 
 def load_state(token: str) -> tuple[dict[str, Any], str | None]:
@@ -354,6 +487,7 @@ def build_message(
     alerts: list[dict[str, Any]],
     stats: dict[str, Any],
     market_offers: list[dict[str, Any]],
+    include_purchase_analysis: bool = False,
 ) -> tuple[str, str, str]:
     preview_mode = os.getenv("FORCE_MARKET_REPORT", "").lower() == "true"
     if alerts:
@@ -412,6 +546,20 @@ def build_message(
             )
     else:
         text.append("No hay datos suficientes para calcular los precios del mercado.")
+
+    purchase_estimate = estimate_wallet_purchase(market_offers) if include_purchase_analysis else None
+    if purchase_estimate is not None:
+        text += ["", "COSTE PARA RECIBIR USDT EN TU WALLET"]
+        text += wallet_purchase_summary_lines(purchase_estimate)
+        if purchase_estimate["complete"]:
+            text += [
+                "Desglose de ofertas usadas:",
+                *[
+                    f"- {money(item['quantity'], 2)} QUSD a {money(item['price'], 2)} CUP/QUSD "
+                    f"({item['username']}): {money(item['cost'])} CUP"
+                    for item in purchase_estimate["allocations"]
+                ],
+            ]
 
     # Las tres ofertas más baratas sirven como referencia, aunque no cumplan el filtro de compra.
     cheapest = sorted(market_offers, key=lambda offer: (offer["price"], -offer["available"]))[:3]
@@ -501,6 +649,22 @@ def build_message(
             "</td></tr>"
         )
 
+    purchase_html = ""
+    if purchase_estimate is not None:
+        purchase_lines = wallet_purchase_summary_lines(purchase_estimate)
+        purchase_html = (
+            "<div style='margin-top:18px;padding:13px 14px;background:#edf4fb;border:1px solid #d9e6f3;border-radius:10px;'>"
+            "<div style='font-size:15px;font-weight:800;color:#183b63;margin-bottom:8px;'>Coste estimado para recibir USDT en tu wallet</div>"
+            + "".join(
+                f"<div style='font-size:13px;line-height:1.5;color:#35465d;margin:4px 0;'>{html.escape(line)}</div>"
+                for line in purchase_lines
+            )
+            + "<div style='font-size:11px;line-height:1.45;color:#64748b;margin-top:8px;'>"
+            "La compra directa se compara con una referencia manual configurable. "
+            "La estimación depende de las ofertas públicas disponibles cuando se genera el informe."
+            "</div></div>"
+        )
+
     count = stats.get("count", 0)
     metrics_html = (
         "<table role='presentation' width='100%' cellpadding='0' cellspacing='0'><tr>"
@@ -533,6 +697,7 @@ def build_message(
         "</td></tr></table>"
         "<h3 style='font-size:15px;color:#183b63;margin:20px 0 9px;'>El mercado en cuatro datos</h3>"
         f"{metrics_html}"
+        f"{purchase_html}"
         "<h3 style='font-size:15px;color:#183b63;margin:20px 0 8px;'>Precios publicados</h3>"
         "<div style='font-size:12px;color:#617187;margin-bottom:7px;'>Redondeo por tramos de 25 CUP · QUSD disponible en cada tramo</div>"
         "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='font-size:13px;color:#35465d;'>"
@@ -823,7 +988,10 @@ def main() -> None:
 
     stamp = now_utc()
     if alerts or send_daily_digest:
-        subject, text_body, html_body = build_message(alerts, stats, all_offers)
+        subject, text_body, html_body = build_message(
+            alerts, stats, all_offers,
+            include_purchase_analysis=(send_daily_digest or force_market_report),
+        )
         send_email(gmail_password, recipient, subject, text_body, html_body)
         if send_daily_digest:
             state["last_market_digest_at"] = stamp
