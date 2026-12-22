@@ -37,6 +37,7 @@ class MonitorTests(unittest.TestCase):
     def test_normalize_uses_cup_per_qusd_ratio_and_public_seller_signals(self):
         item = monitor.normalize(sample_offer())
         self.assertEqual(item["price"], Decimal("1120"))
+        self.assertEqual(item["amount"], Decimal("5"))
         self.assertEqual(item["available"], Decimal("5"))
         self.assertEqual(item["completed_trades"], Decimal("22"))
         self.assertEqual(monitor.seller_assessment(item)[0], "BUENAS SEÑALES PÚBLICAS")
@@ -180,6 +181,69 @@ class MonitorTests(unittest.TestCase):
         self.assertIn("Buenas señales públicas", plain)
         self.assertIn("Coste aproximado para comprar toda la cantidad", plain)
         self.assertIn("Buenas señales públicas", body)
+
+
+    def test_wallet_estimate_computes_net_usdt_and_compares_direct_purchase(self):
+        first = monitor.normalize(sample_offer(
+            amount="60", receive="70800", available="60"
+        ))
+        first["offer_kind"] = "flexible"
+        first["kind"] = "flexible"
+        first["order_min"] = Decimal("1")
+        first["order_max"] = Decimal("60")
+
+        second = monitor.normalize(sample_offer(
+            amount="40", receive="48800", available="40"
+        ))
+        second["offer_kind"] = "flexible"
+        second["kind"] = "flexible"
+        second["order_min"] = Decimal("1")
+        second["order_max"] = Decimal("40")
+
+        estimate = monitor.estimate_wallet_purchase(
+            [second, first], direct_rate=Decimal("1200")
+        )
+
+        self.assertTrue(estimate["complete"])
+        self.assertEqual(estimate["filled"], Decimal("100"))
+        self.assertEqual(estimate["net_usdt"], Decimal("99"))
+        self.assertEqual(estimate["total_cost"], Decimal("119600"))
+        self.assertEqual(estimate["effective_rate"], Decimal("119600") / Decimal("99"))
+        self.assertEqual(estimate["direct_cost"], Decimal("118800"))
+        self.assertEqual(estimate["difference"], Decimal("800"))
+        lines = monitor.wallet_purchase_summary_lines(estimate)
+        self.assertTrue(any("comprar USDT directamente" in line for line in lines))
+
+    def test_wallet_estimate_does_not_assume_fixed_offers_can_be_split(self):
+        fixed = monitor.normalize(sample_offer(
+            amount="50", receive="59000", available="50"
+        ))
+        fixed["kind"] = "fixed"
+        estimate = monitor.estimate_wallet_purchase(
+            [fixed], direct_rate=Decimal("1200")
+        )
+        self.assertFalse(estimate["complete"])
+        self.assertEqual(estimate["filled"], Decimal("50"))
+        self.assertIsNone(estimate["effective_rate"])
+        lines = monitor.wallet_purchase_summary_lines(estimate)
+        self.assertTrue(any("No hay ofertas compatibles suficientes" in line for line in lines))
+
+    def test_daily_email_includes_wallet_cost_estimate_when_requested(self):
+        offer = monitor.normalize(sample_offer(
+            amount="100", receive="118000", available="100"
+        ))
+        offer["kind"] = "flexible"
+        offer["order_min"] = Decimal("1")
+        offer["order_max"] = Decimal("100")
+        stats = monitor.market_statistics([offer])
+        _, plain, body = monitor.build_message(
+            [], stats, [offer], include_purchase_analysis=True
+        )
+        self.assertIn("COSTE PARA RECIBIR USDT EN TU WALLET", plain)
+        self.assertIn("99,00 USDT netos", plain)
+        self.assertIn("Precio efectivo en tu wallet", plain)
+        self.assertIn("Coste estimado para recibir USDT en tu wallet", body)
+        self.assertIn("MEJOR OPCIÓN", plain)
 
     @patch.object(monitor.time, "sleep")
     @patch.object(monitor, "request_json")
