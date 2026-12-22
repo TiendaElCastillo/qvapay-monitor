@@ -18,6 +18,9 @@ El correo prioriza una conclusión fácil de leer, cuatro cifras de mercado, una
 - Incluye todos los tramos de precio del mercado redondeados a 25 CUP, y los promedios/mediana redondeados a 10 CUP.
 - Si no hay ofertas que cumplan los dos filtros, envía un resumen diario del mercado a partir de las **18:00 (6:00 p. m.) en la zona `America/Havana`**. Las alertas de ofertas nuevas o mejoradas que cumplan los filtros siguen enviándose en cuanto se detectan; esos avisos no desplazan el resumen diario.
 - Desde las 18:00 guarda una fotografía diaria del precio mínimo, mediana y promedio ponderado. Cada **5 días**, el primer ciclo disponible envía un correo independiente con cuánto subió o bajó cada indicador (CUP/QUSD y porcentaje), cuántas ofertas cumplen el filtro y una orientación para decidir si conviene revisar el límite. El límite no se modifica automáticamente.
+- El resumen diario añade una estimación para comprar **100 QUSD**, retirar con una comisión de **1 QUSD** y recibir **99 USDT netos** en la wallet. Calcula el coste acumulado de las ofertas actuales más baratas compatibles con sus condiciones y divide el total en CUP entre los 99 USDT recibidos.
+- Compara ese resultado con comprar directamente 99 USDT usando la referencia manual `DIRECT_USDT_CUP_RATE`. No se obtiene automáticamente una cotización de tu proveedor directo: el valor inicial por defecto es **1.200 CUP/USDT**, y debes actualizarlo cuando cambie tu precio real de compra directa.
+- Si las ofertas actuales no permiten completar los 100 QUSD respetando los importes fijos/flexibles, el correo indica que no puede calcular un precio final, en lugar de extrapolar el faltante. La estimación es una fotografía del mercado y puede cambiar antes de realizar las órdenes.
 
 ## Señales públicas del vendedor
 El correo muestra KYC, teléfono verificado, Telegram verificado, valoración media, cantidad de valoraciones y operaciones P2P completadas que QvaPay publique.
@@ -42,6 +45,14 @@ En GitHub abre **Settings → Secrets and variables → Actions → New reposito
 | `QVAPAY_API_TOKEN` | Token de QvaPay con permiso **solo `p2p:read`**. No uses el token de inicio de sesión ni marques permisos de compra, venta, transferencia o retiro. |
 | `GMAIL_APP_PASSWORD` | Contraseña de aplicación de Google creada con la verificación en dos pasos activa. No uses tu contraseña normal de Gmail. |
 | `ALERT_EMAIL` | Tu dirección privada de correo para recibir las alertas. Añádela solo como secreto; no la escribas en los archivos públicos. |
+
+Para comparar el coste de QUSD con tu compra directa de USDT, abre **Settings → Secrets and variables → Actions → Variables → New repository variable** y crea:
+
+| Nombre | Valor inicial | Significado |
+|---|---:|---|
+| `DIRECT_USDT_CUP_RATE` | `1200` | CUP que pagas por cada USDT cuando lo compras directamente por transferencia. Actualízalo cuando cambie esa tarifa. |
+
+El objetivo de compra y la comisión de retirada están configurados por defecto en 100 QUSD y 1 QUSD; no requieren secretos adicionales.
 
 El workflow usa el `GITHUB_TOKEN` temporal de GitHub para guardar el registro de ofertas; no hay que crearlo manualmente.
 
