@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Monitor de ofertas QUSD/CUP de QvaPay. Solo lectura: nunca opera con fondos."""
+"""Monitor de ofertas QUSD/CUP y QUSD/ETECSA de QvaPay. Solo lectura."""
 
 from __future__ import annotations
 
@@ -732,7 +732,7 @@ def build_message(
             for offer in etecsa_cheapest:
                 text += ["", *offer_details_text(offer, "saldo ETECSA")]
         if etecsa_alerts:
-            text += ["", "OPORTUNIDADES ETECSA QUE SUPERAN A TU PROVEEDOR"]
+            text += ["", "OFERTAS ETECSA POR DEBAJO DEL PRECIO DE REFERENCIA"]
             for index, offer in enumerate(etecsa_alerts, start=1):
                 text += ["", f"OPORTUNIDAD ETECSA {index}", *offer_details_text(offer, "saldo ETECSA")]
 
@@ -852,6 +852,15 @@ def build_message(
             "</td></tr>"
             for offer in etecsa_best
         ) or "<tr><td style='padding:8px;'>No hay ofertas de referencia.</td></tr>"
+        etecsa_alert_html = "".join(
+            "<tr><td style='padding:10px 12px;border-bottom:1px solid #e5eaf0;'>"
+            f"<div style='font-size:13px;font-weight:700;color:#1b2d45;'>{html.escape(offer['username'])}</div>"
+            f"<div style='font-size:16px;font-weight:800;color:#153b68;margin:4px 0;'>{money(offer['price'], 2)} saldo ETECSA/QUSD</div>"
+            f"<div style='font-size:12px;color:#40516a;'>Disponible: {money(offer['available'], 2)} QUSD · Coste de toda la cantidad: {money(offer['price'] * offer['available'])} saldo</div>"
+            f"<div style='font-size:12px;color:#5b6879;margin-top:5px;'>{html.escape(short_trust_label(offer))} · {html.escape(seller_line(offer))}</div>"
+            "</td></tr>"
+            for offer in etecsa_alerts
+        ) or "<tr><td style='padding:8px;'>No hay ofertas nuevas o mejoradas por debajo del umbral.</td></tr>"
         etecsa_purchase_html = ""
         if etecsa_estimate is not None:
             etecsa_purchase_lines = wallet_purchase_summary_lines(etecsa_estimate, "saldo ETECSA")
@@ -879,6 +888,10 @@ def build_message(
             + etecsa_metrics
             + etecsa_purchase_html
             + etecsa_alert_note
+            + "<h4 style='font-size:14px;color:#183b63;margin:16px 0 7px;'>Ofertas nuevas o mejoradas por debajo del umbral</h4>"
+            + "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='border:1px solid #e5eaf0;border-radius:9px;'>"
+            + etecsa_alert_html
+            + "</table>"
             + "<h4 style='font-size:14px;color:#183b63;margin:16px 0 7px;'>Precios publicados (tramos de 10 unidades)</h4>"
             + "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='font-size:12px;color:#35465d;'>"
             + "<tr style='background:#eaf1f8;'><th align='left' style='padding:7px 5px;'>Precio</th><th align='center'>Ofertas</th><th align='right'>Disponible</th></tr>"
@@ -911,7 +924,7 @@ def build_message(
         "<table role='presentation' align='center' width='100%' cellpadding='0' cellspacing='0' style='max-width:620px;background:#ffffff;border:1px solid #e0e7ef;border-radius:14px;'>"
         "<tr><td style='padding:20px 18px 10px;'>"
         "<div style='font-size:11px;letter-spacing:1px;color:#55708d;font-weight:700;'>TIENDA EL CASTILLO · ALERTAS DE MERCADO</div>"
-        "<h2 style='margin:7px 0 15px;font-size:22px;line-height:1.25;color:#183b63;'>Informe rápido QUSD/CUP</h2>"
+        "<h2 style='margin:7px 0 15px;font-size:22px;line-height:1.25;color:#183b63;'>Informe rápido QUSD/CUP + ETECSA</h2>"
         + (
             "<div style='margin:0 0 12px;padding:8px 10px;background:#eaf1f8;color:#315475;border-radius:8px;font-size:12px;font-weight:700;'>MUESTRA · Datos consultados ahora mismo; no es una alerta de compra.</div>"
             if preview_mode else ""
