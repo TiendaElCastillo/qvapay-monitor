@@ -1,9 +1,17 @@
-# Monitor QUSD/CUP de QvaPay
+# Monitor QUSD/CUP + ETECSA de QvaPay
 
-Monitor **solo de lectura** para avisar por correo de las ofertas de venta de QUSD pagaderas en CUP (`type=sell`, `coin=BANK_CUP`).
+Monitor **solo de lectura** que consulta por separado los dos mercados de venta de QUSD que interesan a Tienda El Castillo:
+- Transferencia bancaria en CUP (`type=sell`, `coin=BANK_CUP`).
+- Saldo móvil ETECSA (`type=sell`, `coin=ETECSA`).
+
+El correo diario presenta primero CUP y, debajo, el mismo resumen para ETECSA. También compara cuánto cuesta conseguir 99 USDT netos en la wallet con cada mercado P2P o comprándolos directamente al proveedor.
 
 ## Formato del correo
-El correo prioriza una conclusión fácil de leer, cuatro cifras de mercado, una tabla compacta de precios redondeados, las tres ofertas más baratas como referencia y el detalle de ofertas que sí cumplen los filtros. Está diseñado para pantallas de móvil y evita una tabla ancha.
+El correo prioriza una conclusión fácil de leer y separa los importes de cada mercado:
+- CUP: precios en CUP por QUSD y tramos redondeados a 25 CUP.
+- ETECSA: precios en unidades de saldo móvil por QUSD y tramos redondeados a 10 unidades.
+- Ambos incluyen cuatro cifras de mercado, las tres ofertas más baratas y señales públicas de los vendedores.
+Está diseñado para pantallas de móvil y evita una tabla ancha.
 
 ## Filtros de alerta
 - Precio máximo: **1.125 CUP por QUSD**.
@@ -18,8 +26,11 @@ El correo prioriza una conclusión fácil de leer, cuatro cifras de mercado, una
 - Incluye todos los tramos de precio del mercado redondeados a 25 CUP, y los promedios/mediana redondeados a 10 CUP.
 - Si no hay ofertas que cumplan los dos filtros, envía un resumen diario del mercado a partir de las **18:00 (6:00 p. m.) en la zona `America/Havana`**. Las alertas de ofertas nuevas o mejoradas que cumplan los filtros siguen enviándose en cuanto se detectan; esos avisos no desplazan el resumen diario.
 - Desde las 18:00 guarda una fotografía diaria del precio mínimo, mediana y promedio ponderado. Cada **5 días**, el primer ciclo disponible envía un correo independiente con cuánto subió o bajó cada indicador (CUP/QUSD y porcentaje), cuántas ofertas cumplen el filtro y una orientación para decidir si conviene revisar el límite. El límite no se modifica automáticamente.
-- El resumen diario añade una estimación para comprar **100 QUSD**, retirar con una comisión de **1 QUSD** y recibir **99 USDT netos** en la wallet. Calcula el coste acumulado de las ofertas actuales más baratas compatibles con sus condiciones y divide el total en CUP entre los 99 USDT recibidos.
-- Compara ese resultado con comprar directamente 99 USDT usando la referencia manual `DIRECT_USDT_CUP_RATE`. No se obtiene automáticamente una cotización de tu proveedor directo: el valor inicial por defecto es **1.200 CUP/USDT**, y debes actualizarlo cuando cambie tu precio real de compra directa.
+- Cada correo de mercado incluye una estimación para comprar **100 QUSD**, retirar con una comisión de **1 QUSD** y recibir **99 USDT netos** en la wallet. Calcula el coste acumulado de las ofertas compatibles más baratas respetando si son fijas o flexibles.
+- Para CUP compara el resultado con comprar directamente 99 USDT al proveedor por **1.200 CUP/USDT** (`DIRECT_USDT_CUP_RATE`).
+- Para ETECSA hace la misma cuenta usando la tarifa directa del proveedor de **255 unidades de saldo móvil por USDT** (`DIRECT_USDT_ETECSA_RATE`).
+- El umbral automático de alerta ETECSA se calcula para que el coste de 100 QUSD, después de perder 1 QUSD en el retiro, no supere el coste de comprar 99 USDT al proveedor: inicialmente **252,45 unidades de saldo por QUSD**. Sigue exigiendo al menos 5 QUSD disponibles.
+- Al final convierte la referencia ETECSA a CUP usando la relación entre las dos tarifas de tu proveedor (**1.200 CUP / 255 de saldo**). Así compara ambos mercados en una unidad común, dejando claro que es una equivalencia derivada de tu proveedor y no una tasa oficial de cambio.
 - Si las ofertas actuales no permiten completar los 100 QUSD respetando los importes fijos/flexibles, el correo indica que no puede calcular un precio final, en lugar de extrapolar el faltante. La estimación es una fotografía del mercado y puede cambiar antes de realizar las órdenes.
 
 ## Señales públicas del vendedor
@@ -50,7 +61,8 @@ Para comparar el coste de QUSD con tu compra directa de USDT, abre **Settings �
 
 | Nombre | Valor inicial | Significado |
 |---|---:|---|
-| `DIRECT_USDT_CUP_RATE` | `1200` | CUP que pagas por cada USDT cuando lo compras directamente por transferencia. Actualízalo cuando cambie esa tarifa. |
+| `DIRECT_USDT_CUP_RATE` | `1200` | CUP que pagas por cada USDT al proveedor mediante transferencia. |
+| `DIRECT_USDT_ETECSA_RATE` | `255` | Unidades de saldo móvil que pagas por cada USDT al proveedor. Actualízalo cuando cambie esa tarifa. |
 
 El objetivo de compra y la comisión de retirada están configurados por defecto en 100 QUSD y 1 QUSD; no requieren secretos adicionales.
 
