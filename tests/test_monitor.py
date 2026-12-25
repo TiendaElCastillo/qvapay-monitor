@@ -9,7 +9,7 @@ monitor = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(monitor)
 
 
-def sample_offer(amount="5", receive="5600", available="5", **user_fields):
+def sample_offer(amount="5", receive="5600", available="5", coin="BANK_CUP", **user_fields):
     user = {
         "username": "seller_demo",
         "kyc": True,
@@ -23,7 +23,7 @@ def sample_offer(amount="5", receive="5600", available="5", **user_fields):
     return {
         "uuid": "offer-demo",
         "type": "sell",
-        "coin": "BANK_CUP",
+        "coin": coin,
         "amount": amount,
         "receive": receive,
         "available_amount": available,
@@ -41,6 +41,78 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(item["available"], Decimal("5"))
         self.assertEqual(item["completed_trades"], Decimal("22"))
         self.assertEqual(monitor.seller_assessment(item)[0], "BUENAS SEÑALES PÚBLICAS")
+
+
+    def test_normalize_reads_etecsa_mobile_balance_rate(self):
+        item = monitor.normalize(
+            sample_offer(amount="1.17", receive="270", available="1.17", coin="ETECSA"),
+            expected_coin="ETECSA",
+        )
+        self.assertEqual(item["coin"], "ETECSA")
+        self.assertEqual(item["price"], Decimal("270") / Decimal("1.17"))
+        self.assertEqual(item["available"], Decimal("1.17"))
+
+    def test_etecsa_break_even_filter_uses_provider_rate_and_withdrawal_fee(self):
+        limit = monitor.ETECSA_PRICE_LIMIT
+        at_limit = monitor.normalize(sample_offer(
+            amount="100", receive=str(limit * Decimal("100")),
+            available="100", coin="ETECSA"
+        ), expected_coin="ETECSA")
+        above_limit = monitor.normalize(sample_offer(
+            amount="100", receive=str(limit * Decimal("100") + Decimal("0.01")),
+            available="100", coin="ETECSA"
+        ), expected_coin="ETECSA")
+        self.assertTrue(monitor.meets_buy_filter(at_limit, limit, Decimal("5")))
+        self.assertFalse(monitor.meets_buy_filter(above_limit, limit, Decimal("5")))
+
+    def test_cross_market_comparison_uses_supplier_implied_cup_to_mobile_rate(self):
+        cup = monitor.normalize(sample_offer(
+            amount="100", receive="110000", available="100"
+        ))
+        mobile = monitor.normalize(sample_offer(
+            amount="100", receive="23000", available="100", coin="ETECSA"
+        ), expected_coin="ETECSA")
+        for offer in (cup, mobile):
+            offer["kind"] = "flexible"
+            offer["order_min"] = Decimal("1")
+            offer["order_max"] = Decimal("100")
+        cup_estimate = monitor.estimate_wallet_purchase(
+            [cup], direct_rate=monitor.DIRECT_USDT_CUP_RATE
+        )
+        mobile_estimate = monitor.estimate_wallet_purchase(
+            [mobile], direct_rate=monitor.DIRECT_USDT_ETECSA_RATE,
+            currency="saldo ETECSA"
+        )
+        lines = monitor.cross_market_comparison_lines(cup_estimate, mobile_estimate)
+        self.assertTrue(any("MEJOR FORMA DE PAGAR QUSD: saldo móvil ETECSA" in line for line in lines))
+
+    def test_email_places_etecsa_market_summary_below_cup_summary(self):
+        cup = monitor.normalize(sample_offer(
+            amount="100", receive="110000", available="100"
+        ))
+        mobile = monitor.normalize(sample_offer(
+            amount="100", receive="23000", available="100", coin="ETECSA"
+        ), expected_coin="ETECSA")
+        for offer in (cup, mobile):
+            offer["kind"] = "flexible"
+            offer["order_min"] = Decimal("1")
+            offer["order_max"] = Decimal("100")
+        cup_stats = monitor.market_statistics([cup])
+        mobile_stats = monitor.market_statistics(
+            [mobile], bucket_step=Decimal("10"), rounding_step=Decimal("5")
+        )
+        _, plain, html_body = monitor.build_message(
+            [], cup_stats, [cup], include_purchase_analysis=True,
+            etecsa_stats=mobile_stats, etecsa_offers=[mobile], etecsa_alerts=[]
+        )
+        self.assertLess(
+            plain.index("COSTE PARA RECIBIR USDT EN TU WALLET"),
+            plain.index("RESUMEN DEL MERCADO QUSD / SALDO MÓVIL ETECSA")
+        )
+        self.assertIn("99,00 USDT netos", plain)
+        self.assertIn("Compra directa del proveedor", plain)
+        self.assertIn("COMPARACIÓN GENERAL: PAGAR EN CUP O CON SALDO MÓVIL", plain)
+        self.assertIn("Resumen del mercado QUSD pagando con saldo móvil ETECSA", html_body)
 
     def test_alert_requires_at_least_five_qusd(self):
         item = monitor.normalize(sample_offer(available="4.99"))
@@ -253,9 +325,10 @@ class MonitorTests(unittest.TestCase):
         second = {"data": [{"n": n} for n in range(50)], "current_page": 2,
                   "per_page": 100, "total": 150}
         mock_request.side_effect = [first, second]
-        rows = monitor.get_all_offers("read-only-token")
+        rows = monitor.get_all_offers("read-only-token", "ETECSA")
         self.assertEqual(len(rows), 150)
         self.assertEqual(mock_request.call_count, 2)
+        self.assertIn("coin=ETECSA", mock_request.call_args_list[0].args[0])
 
 
 if __name__ == "__main__":
