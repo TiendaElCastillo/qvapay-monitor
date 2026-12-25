@@ -91,5 +91,6 @@ jobs:
           QUSD_WITHDRAWAL_FEE: "1"
           DIRECT_USDT_CUP_RATE: ${{ vars.DIRECT_USDT_CUP_RATE || '1200' }}
           DIRECT_USDT_ETECSA_RATE: ${{ vars.DIRECT_USDT_ETECSA_RATE || '255' }}
+          FORCE_MARKET_REPORT: "true"
           DAILY_DIGEST_TIMEZONE: "America/Havana"
         run: python monitor.py
