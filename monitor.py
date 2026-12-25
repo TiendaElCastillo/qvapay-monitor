@@ -568,7 +568,7 @@ def build_message(
 ) -> tuple[str, str, str]:
     etecsa_offers = etecsa_offers or []
     etecsa_alerts = etecsa_alerts or []
-    preview_mode = os.getenv("FORCE_MARKET_REPORT", "").lower() == "true"
+    preview_mode = os.getenv("FORCE_MARKET_PREVIEW", "").lower() == "true"
     if alerts:
         subject = f"QUSD: {len(alerts)} oferta(s) dentro de tu límite de compra"
         status_title = "¡Hay ofertas para revisar!"
@@ -1227,7 +1227,8 @@ def main() -> None:
         if should_alert(offer, known_etecsa.get(offer["uuid"]))
     ]
     force_market_report = os.getenv("FORCE_MARKET_REPORT", "").lower() == "true"
-    send_daily_digest = daily_digest_due(state) or force_market_report
+    daily_digest_is_due = daily_digest_due(state)
+    send_daily_digest = daily_digest_is_due or force_market_report
 
     snapshot_added = record_daily_market_snapshot(state, cup_stats, len(eligible_cup))
     trend_period = due_price_trend_period(state)
@@ -1250,7 +1251,7 @@ def main() -> None:
             etecsa_alerts=etecsa_alerts,
         )
         send_email(gmail_password, recipient, subject, text_body, html_body)
-        if send_daily_digest:
+        if daily_digest_is_due:
             state["last_market_digest_at"] = stamp
             state["last_market_digest_local_date"] = datetime.now(
                 ZoneInfo(DAILY_DIGEST_TIMEZONE)
