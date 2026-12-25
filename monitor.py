@@ -30,8 +30,15 @@ PRICE_LIMIT = Decimal(os.getenv("QUSD_PRICE_LIMIT", "1125"))
 MIN_AVAILABLE = Decimal(os.getenv("QUSD_MIN_AVAILABLE", "5"))
 QUSD_PURCHASE_TARGET = Decimal(os.getenv("QUSD_PURCHASE_TARGET", "100"))
 QUSD_WITHDRAWAL_FEE = Decimal(os.getenv("QUSD_WITHDRAWAL_FEE", "1"))
-# Referencia manual de compra directa de USDT por transferencia CUP.
+# Tarifas manuales de compra directa de USDT al proveedor.
 DIRECT_USDT_CUP_RATE = Decimal(os.getenv("DIRECT_USDT_CUP_RATE", "1200"))
+DIRECT_USDT_ETECSA_RATE = Decimal(os.getenv("DIRECT_USDT_ETECSA_RATE", "255"))
+# Umbral ETECSA de equilibrio: 100 QUSD cuestan como máximo 99 USDT netos
+# al precio directo del proveedor (se descuenta 1 QUSD de retiro).
+ETECSA_PRICE_LIMIT = Decimal(os.getenv(
+    "QUSD_ETECSA_PRICE_LIMIT",
+    str(DIRECT_USDT_ETECSA_RATE * (QUSD_PURCHASE_TARGET - QUSD_WITHDRAWAL_FEE) / QUSD_PURCHASE_TARGET),
+))
 PAGE_SIZE = 100
 MAX_PAGES_PER_SCAN = 20  # deja margen bajo el límite de 25 consultas/min de QvaPay
 
@@ -81,8 +88,9 @@ def number(value: Any) -> Decimal | None:
         return None
 
 
-def get_all_offers(token: str) -> list[dict[str, Any]]:
-    """Lee todas las páginas del mercado público sell/BANK_CUP."""
+
+def get_all_offers(token: str, coin: str = "BANK_CUP") -> list[dict[str, Any]]:
+    """Lee todas las páginas públicas de ofertas de venta QUSD para la moneda indicada."""
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
     all_rows: list[dict[str, Any]] = []
     page = 1
@@ -93,14 +101,14 @@ def get_all_offers(token: str) -> list[dict[str, Any]]:
             "take": PAGE_SIZE,
             "page": page,
             "type": "sell",
-            "coin": "BANK_CUP",
+            "coin": coin,
             "orderBy": "best_rate",
             "orderType": "desc",
         })
         result = request_json(f"{QVA_API}?{query}", headers)
         rows = result.get("data")
         if not isinstance(rows, list):
-            raise RuntimeError("QvaPay no devolvió la lista paginada de ofertas esperada.")
+            raise RuntimeError(f"QvaPay no devolvió la lista paginada de ofertas esperada para {coin}.")
         all_rows.extend(row for row in rows if isinstance(row, dict))
 
         total = number(result.get("total"))
@@ -114,24 +122,23 @@ def get_all_offers(token: str) -> list[dict[str, Any]]:
         page += 1
         if page > MAX_PAGES_PER_SCAN:
             raise RuntimeError(
-                f"El mercado supera {MAX_PAGES_PER_SCAN * PAGE_SIZE} ofertas. "
-                "Se detuvo la lectura para no superar el límite de consultas de QvaPay; "
-                "no se enviará un resumen parcial como si fuera completo."
+                f"El mercado {coin} supera {MAX_PAGES_PER_SCAN * PAGE_SIZE} ofertas. "
+                "Se detuvo la lectura para no enviar un informe parcial como si fuera completo."
             )
-        time.sleep(2.5)  # QvaPay recomienda espaciar consultas y limita 25/min
-
+        time.sleep(2.5)  # Mantiene el ritmo por debajo del límite de 25 consultas/min
     return all_rows
 
 
-def normalize(row: dict[str, Any]) -> dict[str, Any] | None:
-    if row.get("type") != "sell" or row.get("coin") != "BANK_CUP":
+
+def normalize(row: dict[str, Any], expected_coin: str = "BANK_CUP") -> dict[str, Any] | None:
+    if row.get("type") != "sell" or row.get("coin") != expected_coin:
         return None
     if row.get("status") not in (None, "open"):
         return None
 
     total = number(row.get("amount"))
-    cup_total = number(row.get("receive"))
-    if total is None or cup_total is None or total <= 0 or cup_total <= 0:
+    receive_total = number(row.get("receive"))
+    if total is None or receive_total is None or total <= 0 or receive_total <= 0:
         return None
 
     kind = str(row.get("offer_kind") or "fixed").lower()
@@ -148,7 +155,8 @@ def normalize(row: dict[str, Any]) -> dict[str, Any] | None:
 
     return {
         "uuid": str(row.get("uuid") or ""),
-        "price": cup_total / total,
+        "coin": expected_coin,
+        "price": receive_total / total,
         "amount": total,
         "available": available,
         "kind": kind,
@@ -166,8 +174,13 @@ def normalize(row: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def meets_buy_filter(offer: dict[str, Any]) -> bool:
-    if offer["price"] > PRICE_LIMIT or offer["available"] < MIN_AVAILABLE:
+
+def meets_buy_filter(
+    offer: dict[str, Any],
+    price_limit: Decimal = PRICE_LIMIT,
+    min_available: Decimal = MIN_AVAILABLE,
+) -> bool:
+    if offer["price"] > price_limit or offer["available"] < min_available:
         return False
     if offer["kind"] == "flexible":
         minimum_order = offer.get("order_min")
@@ -216,7 +229,12 @@ def money(value: Decimal, decimals: int = 2) -> str:
     return f"{rounded:,.{decimals}f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def market_statistics(offers: list[dict[str, Any]]) -> dict[str, Any]:
+
+def market_statistics(
+    offers: list[dict[str, Any]],
+    bucket_step: Decimal = Decimal("25"),
+    rounding_step: Decimal = Decimal("10"),
+) -> dict[str, Any]:
     if not offers:
         return {"count": 0, "buckets": []}
 
@@ -231,7 +249,7 @@ def market_statistics(offers: list[dict[str, Any]]) -> dict[str, Any]:
 
     buckets: dict[Decimal, dict[str, Any]] = {}
     for offer in offers:
-        band = round_to(offer["price"], Decimal("25"))
+        band = round_to(offer["price"], bucket_step)
         item = buckets.setdefault(band, {"count": 0, "available": Decimal("0")})
         item["count"] += 1
         item["available"] += offer["available"]
@@ -248,11 +266,12 @@ def market_statistics(offers: list[dict[str, Any]]) -> dict[str, Any]:
         "median": median,
         "weighted": weighted,
         "weighted_available": total_weight,
-        "mean_rounded": round_to(mean, Decimal("10")),
-        "median_rounded": round_to(median, Decimal("10")),
-        "weighted_rounded": round_to(weighted, Decimal("10")),
+        "mean_rounded": round_to(mean, rounding_step),
+        "median_rounded": round_to(median, rounding_step),
+        "weighted_rounded": round_to(weighted, rounding_step),
         "buckets": top_buckets,
     }
+
 
 
 def estimate_wallet_purchase(
@@ -260,6 +279,7 @@ def estimate_wallet_purchase(
     target: Decimal = QUSD_PURCHASE_TARGET,
     withdrawal_fee: Decimal = QUSD_WITHDRAWAL_FEE,
     direct_rate: Decimal | None = DIRECT_USDT_CUP_RATE,
+    currency: str = "CUP",
 ) -> dict[str, Any]:
     """
     Estima reunir el objetivo de QUSD con las ofertas visibles más baratas.
@@ -278,10 +298,7 @@ def estimate_wallet_purchase(
     total_cost = Decimal("0")
     allocations: list[dict[str, Any]] = []
 
-    ordered = sorted(
-        offers,
-        key=lambda item: (item["price"], -item["available"]),
-    )
+    ordered = sorted(offers, key=lambda item: (item["price"], -item["available"]))
     for offer in ordered:
         price = offer.get("price")
         available = offer.get("available")
@@ -332,11 +349,17 @@ def estimate_wallet_purchase(
         "direct_rate": direct_rate,
         "direct_cost": direct_cost,
         "difference": difference,
+        "currency": currency,
         "allocations": allocations,
     }
 
 
-def wallet_purchase_summary_lines(estimate: dict[str, Any]) -> list[str]:
+def wallet_purchase_summary_lines(
+    estimate: dict[str, Any],
+    currency: str = "CUP",
+) -> list[str]:
+    unit = currency
+    rate_unit = f"{currency}/USDT"
     lines = [
         f"Objetivo de compra: {money(estimate['target'], 2)} QUSD.",
         f"Comisión de retiro: {money(estimate['fee'], 2)} QUSD.",
@@ -347,14 +370,15 @@ def wallet_purchase_summary_lines(estimate: dict[str, Any]) -> list[str]:
         lines += [
             f"Cantidad compatible encontrada: {money(estimate['filled'], 2)} de "
             f"{money(estimate['target'], 2)} QUSD.",
-            f"Coste estimado de esa cantidad: {money(estimate['total_cost'])} CUP.",
-            "No hay ofertas compatibles suficientes para completar los 100 QUSD; no se calcula un precio final por USDT.",
+            f"Coste estimado de esa cantidad: {money(estimate['total_cost'])} {unit}.",
+            f"No hay ofertas compatibles suficientes para completar los {money(estimate['target'], 2)} QUSD; "
+            "no se calcula un precio final por USDT.",
         ]
         return lines
 
     lines += [
-        f"Coste total estimado por los 100 QUSD: {money(estimate['total_cost'])} CUP.",
-        f"Precio efectivo en tu wallet: {money(estimate['effective_rate'])} CUP por cada USDT neto.",
+        f"Coste total estimado por los {money(estimate['target'], 2)} QUSD: {money(estimate['total_cost'])} {unit}.",
+        f"Precio efectivo en tu wallet: {money(estimate['effective_rate'])} {rate_unit} por cada USDT neto.",
     ]
 
     if estimate.get("direct_rate") is None or estimate.get("direct_cost") is None:
@@ -362,24 +386,72 @@ def wallet_purchase_summary_lines(estimate: dict[str, Any]) -> list[str]:
         return lines
 
     lines.append(
-        f"Compra directa de {money(estimate['net_usdt'], 2)} USDT a "
-        f"{money(estimate['direct_rate'])} CUP/USDT: {money(estimate['direct_cost'])} CUP."
+        f"Compra directa del proveedor: {money(estimate['net_usdt'], 2)} USDT a "
+        f"{money(estimate['direct_rate'])} {rate_unit}: {money(estimate['direct_cost'])} {unit}."
     )
 
     difference = estimate["difference"]
     per_usdt = abs(difference) / estimate["net_usdt"]
     if difference < 0:
         lines.append(
-            f"MEJOR OPCIÓN: QUSD + retiro. Ahorrarías {money(abs(difference))} CUP "
-            f"en total ({money(per_usdt)} CUP por USDT)."
+            f"MEJOR OPCIÓN: QUSD + retiro. Ahorrarías {money(abs(difference))} {unit} "
+            f"en total ({money(per_usdt)} {rate_unit})."
         )
     elif difference > 0:
         lines.append(
-            f"MEJOR OPCIÓN: comprar USDT directamente. Ahorrarías {money(difference)} CUP "
-            f"en total ({money(per_usdt)} CUP por USDT)."
+            f"MEJOR OPCIÓN: comprar USDT directamente al proveedor. Ahorrarías "
+            f"{money(difference)} {unit} en total ({money(per_usdt)} {rate_unit})."
         )
     else:
         lines.append("AMBAS OPCIONES COSTARÍAN LO MISMO con las tarifas usadas.")
+    return lines
+
+
+def cross_market_comparison_lines(
+    cup_estimate: dict[str, Any] | None,
+    etecsa_estimate: dict[str, Any] | None,
+) -> list[str]:
+    lines = [
+        "COMPARACIÓN GENERAL: PAGAR EN CUP O CON SALDO MÓVIL",
+        f"Tu proveedor cobra {money(DIRECT_USDT_CUP_RATE)} CUP o "
+        f"{money(DIRECT_USDT_ETECSA_RATE)} de saldo ETECSA por cada USDT.",
+    ]
+    if DIRECT_USDT_ETECSA_RATE > 0:
+        cup_per_mobile = DIRECT_USDT_CUP_RATE / DIRECT_USDT_ETECSA_RATE
+        lines.append(
+            f"Equivalencia usada para comparar ambas monedas: "
+            f"1 unidad de saldo ETECSA = {money(cup_per_mobile, 4)} CUP, "
+            "según las dos tarifas de tu proveedor."
+        )
+
+    cup_complete = bool(cup_estimate and cup_estimate.get("complete"))
+    etecsa_complete = bool(etecsa_estimate and etecsa_estimate.get("complete"))
+    if not cup_complete or not etecsa_complete:
+        lines.append(
+            "No se puede decidir todavía cuál mercado P2P es más barato: "
+            "hace falta completar la estimación de 100 QUSD en ambos mercados."
+        )
+        return lines
+
+    cup_rate = cup_estimate["effective_rate"]
+    etecsa_rate_as_cup = etecsa_estimate["effective_rate"] * cup_per_mobile
+    lines.append(
+        f"CUP por QvaPay: {money(cup_rate)} CUP por USDT neto. "
+        f"ETEcsa por QvaPay, convertido: {money(etecsa_rate_as_cup)} CUP equivalentes por USDT neto."
+    )
+    difference_total = (cup_rate - etecsa_rate_as_cup) * cup_estimate["net_usdt"]
+    if difference_total > 0:
+        lines.append(
+            f"MEJOR FORMA DE PAGAR QUSD: saldo móvil ETECSA. "
+            f"Equivale a ahorrar {money(difference_total)} CUP frente a pagar en CUP."
+        )
+    elif difference_total < 0:
+        lines.append(
+            f"MEJOR FORMA DE PAGAR QUSD: CUP. "
+            f"Ahorrarías {money(abs(difference_total))} CUP equivalentes frente a pagar con saldo móvil."
+        )
+    else:
+        lines.append("CUP y saldo móvil cuestan lo mismo con la equivalencia de tu proveedor.")
     return lines
 
 
@@ -467,15 +539,17 @@ def seller_line(offer: dict[str, Any]) -> str:
     return f"{rating_part} · {int(offer.get('completed_trades') or 0)} operaciones · {check_part}"
 
 
-def offer_details_text(offer: dict[str, Any]) -> list[str]:
+
+def offer_details_text(offer: dict[str, Any], currency: str = "CUP") -> list[str]:
     label = short_trust_label(offer)
     price = offer["price"]
     available = offer["available"]
     cost_all = price * available
+    decimals = 0 if currency == "CUP" else 2
     lines = [
         f"Vendedor: {offer['username']}",
-        f"Precio: {money(price, 0)} CUP/QUSD · Disponible: {money(available, 2)} QUSD",
-        f"Coste aproximado para comprar toda la cantidad: {money(cost_all)} CUP",
+        f"Precio: {money(price, decimals)} {currency}/QUSD · Disponible: {money(available, 2)} QUSD",
+        f"Coste aproximado para comprar toda la cantidad: {money(cost_all)} {currency}",
         f"Perfil: {label} · {seller_line(offer)}",
     ]
     if offer["kind"] == "flexible" and offer.get("order_min") is not None:
@@ -488,7 +562,12 @@ def build_message(
     stats: dict[str, Any],
     market_offers: list[dict[str, Any]],
     include_purchase_analysis: bool = False,
+    etecsa_stats: dict[str, Any] | None = None,
+    etecsa_offers: list[dict[str, Any]] | None = None,
+    etecsa_alerts: list[dict[str, Any]] | None = None,
 ) -> tuple[str, str, str]:
+    etecsa_offers = etecsa_offers or []
+    etecsa_alerts = etecsa_alerts or []
     preview_mode = os.getenv("FORCE_MARKET_REPORT", "").lower() == "true"
     if alerts:
         subject = f"QUSD: {len(alerts)} oferta(s) dentro de tu límite de compra"
@@ -497,6 +576,16 @@ def build_message(
             f"Encontré {len(alerts)} oferta(s) nuevas o mejoradas a "
             f"{money(PRICE_LIMIT, 0)} CUP/QUSD o menos, con al menos "
             f"{money(MIN_AVAILABLE, 0)} QUSD disponibles."
+        )
+        status_color = "#e8f5ed"
+        status_ink = "#175b35"
+    elif etecsa_alerts:
+        subject = f"QUSD/ETECSA: {len(etecsa_alerts)} oferta(s) a buen precio"
+        status_title = "¡Hay ofertas para pagar con saldo móvil!"
+        status_text = (
+            f"Encontré {len(etecsa_alerts)} oferta(s) ETECSA por debajo de "
+            f"{money(ETECSA_PRICE_LIMIT, 2)} unidades de saldo por QUSD, "
+            f"con al menos {money(MIN_AVAILABLE, 0)} QUSD disponibles."
         )
         status_color = "#e8f5ed"
         status_ink = "#175b35"
@@ -522,7 +611,7 @@ def build_message(
     if preview_mode:
         subject = "Prueba de formato · datos actuales del mercado QUSD/CUP"
     text = [
-        "MUESTRA DEL CORREO · DATOS REALES DEL MERCADO" if preview_mode else "INFORME RÁPIDO · MERCADO QUSD/CUP",
+        "MUESTRA DEL CORREO · DATOS REALES DEL MERCADO" if preview_mode else "INFORME RÁPIDO · MERCADOS QUSD/CUP Y ETECSA",
         "",
         status_title,
         status_text,
@@ -586,6 +675,70 @@ def build_message(
             f"y mínimo {money(MIN_AVAILABLE, 0)} QUSD disponibles por oferta.",
             "No necesitas hacer nada ahora; espera a que aparezca una oferta que cumpla ambas condiciones.",
         ]
+
+    etecsa_estimate = None
+    if etecsa_stats is not None:
+        text += [
+            "",
+            "RESUMEN DEL MERCADO QUSD / SALDO MÓVIL ETECSA",
+        ]
+        if etecsa_stats.get("count"):
+            text += [
+                f"Ofertas abiertas: {etecsa_stats['count']}",
+                f"Más barata: {money(etecsa_stats['min'], 2)} saldo ETECSA/QUSD",
+                f"Precio central (mediana): {money(etecsa_stats['median_rounded'], 2)} saldo ETECSA/QUSD",
+                f"Precio ponderado por cantidad: {money(etecsa_stats['weighted_rounded'], 2)} saldo ETECSA/QUSD",
+                "",
+                "PRECIOS PUBLICADOS (REDONDEADOS A 10 UNIDADES DE SALDO)",
+            ]
+            for band in etecsa_stats["buckets"]:
+                text.append(
+                    f"{money(band['price'], 0)} saldo ETECSA · {band['count']} ofertas · "
+                    f"{money(band['available'], 2)} QUSD"
+                )
+        else:
+            text.append("QvaPay no devolvió ofertas abiertas de venta QUSD pagaderas con saldo ETECSA.")
+
+        text += [
+            "",
+            "REFERENCIA PARA SABER SI SUPERA A TU PROVEEDOR",
+            f"Precio máximo de equilibrio: {money(ETECSA_PRICE_LIMIT, 2)} saldo ETECSA/QUSD. "
+            "Por debajo de ese valor, la compra puede competir con tu proveedor al retirar 1 QUSD de comisión.",
+        ]
+
+        if include_purchase_analysis:
+            etecsa_estimate = estimate_wallet_purchase(
+                etecsa_offers,
+                direct_rate=DIRECT_USDT_ETECSA_RATE,
+                currency="saldo ETECSA",
+            )
+            text += ["", "COSTE PARA RECIBIR USDT EN TU WALLET PAGANDO CON ETECSA"]
+            text += wallet_purchase_summary_lines(etecsa_estimate, "saldo ETECSA")
+            if etecsa_estimate["complete"]:
+                text += [
+                    "Desglose de ofertas usadas:",
+                    *[
+                        f"- {money(item['quantity'], 2)} QUSD a {money(item['price'], 2)} saldo ETECSA/QUSD "
+                        f"({item['username']}): {money(item['cost'])} saldo ETECSA"
+                        for item in etecsa_estimate["allocations"]
+                    ],
+                ]
+
+        etecsa_cheapest = sorted(
+            etecsa_offers, key=lambda offer: (offer["price"], -offer["available"])
+        )[:3]
+        if etecsa_cheapest:
+            text += ["", "LAS 3 OFERTAS ETECSA MÁS BARATAS (SOLO REFERENCIA)"]
+            for offer in etecsa_cheapest:
+                text += ["", *offer_details_text(offer, "saldo ETECSA")]
+        if etecsa_alerts:
+            text += ["", "OPORTUNIDADES ETECSA QUE SUPERAN A TU PROVEEDOR"]
+            for index, offer in enumerate(etecsa_alerts, start=1):
+                text += ["", f"OPORTUNIDAD ETECSA {index}", *offer_details_text(offer, "saldo ETECSA")]
+
+        if include_purchase_analysis:
+            cup_estimate_for_comparison = purchase_estimate
+            text += ["", *cross_market_comparison_lines(cup_estimate_for_comparison, etecsa_estimate)]
 
     text += [
         "",
@@ -665,6 +818,78 @@ def build_message(
             "</div></div>"
         )
 
+    etecsa_html = ""
+    if etecsa_stats is not None:
+        etecsa_count = etecsa_stats.get("count", 0)
+        etecsa_buckets = "".join(
+            "<tr>"
+            f"<td style='padding:7px 5px;border-bottom:1px solid #e5eaf0;font-weight:700;'>{money(b['price'], 0)} saldo</td>"
+            f"<td style='padding:7px 5px;border-bottom:1px solid #e5eaf0;text-align:center;'>{b['count']}</td>"
+            f"<td style='padding:7px 5px;border-bottom:1px solid #e5eaf0;text-align:right;'>{money(b['available'], 2)} QUSD</td>"
+            "</tr>"
+            for b in etecsa_stats.get("buckets", [])
+        ) or "<tr><td colspan='3' style='padding:8px;'>Sin datos</td></tr>"
+        etecsa_metrics = (
+            "<table role='presentation' width='100%' cellpadding='0' cellspacing='0'><tr>"
+            "<td width='50%' style='padding:9px;background:#f2f6fb;border-radius:9px;'>"
+            f"<div style='font-size:11px;color:#617187;'>MÁS BARATA</div><div style='font-size:20px;font-weight:800;color:#173b65;'>{money(etecsa_stats['min'], 2) if etecsa_count else '—'}</div>"
+            "</td><td width='8'></td><td width='50%' style='padding:9px;background:#f2f6fb;border-radius:9px;'>"
+            f"<div style='font-size:11px;color:#617187;'>MEDIANA</div><div style='font-size:20px;font-weight:800;color:#173b65;'>{money(etecsa_stats['median_rounded'], 2) if etecsa_count else '—'}</div>"
+            "</td></tr><tr><td height='8'></td></tr><tr>"
+            "<td width='50%' style='padding:9px;background:#f2f6fb;border-radius:9px;'>"
+            f"<div style='font-size:11px;color:#617187;'>PRECIO POR CANTIDAD</div><div style='font-size:20px;font-weight:800;color:#173b65;'>{money(etecsa_stats['weighted_rounded'], 2) if etecsa_count else '—'}</div>"
+            "</td><td width='8'></td><td width='50%' style='padding:9px;background:#f2f6fb;border-radius:9px;'>"
+            f"<div style='font-size:11px;color:#617187;'>OFERTAS ABIERTAS</div><div style='font-size:20px;font-weight:800;color:#173b65;'>{etecsa_count}</div>"
+            "</td></tr></table>"
+        )
+        etecsa_best = sorted(etecsa_offers, key=lambda offer: (offer["price"], -offer["available"]))[:3]
+        etecsa_offer_html = "".join(
+            "<tr><td style='padding:10px 12px;border-bottom:1px solid #e5eaf0;'>"
+            f"<div style='font-size:13px;font-weight:700;color:#1b2d45;'>{html.escape(offer['username'])}</div>"
+            f"<div style='font-size:16px;font-weight:800;color:#153b68;margin:4px 0;'>{money(offer['price'], 2)} saldo ETECSA/QUSD</div>"
+            f"<div style='font-size:12px;color:#40516a;'>Disponible: {money(offer['available'], 2)} QUSD · Coste de toda la cantidad: {money(offer['price'] * offer['available'])} saldo</div>"
+            f"<div style='font-size:12px;color:#5b6879;margin-top:5px;'>{html.escape(short_trust_label(offer))} · {html.escape(seller_line(offer))}</div>"
+            "</td></tr>"
+            for offer in etecsa_best
+        ) or "<tr><td style='padding:8px;'>No hay ofertas de referencia.</td></tr>"
+        etecsa_purchase_html = ""
+        if etecsa_estimate is not None:
+            etecsa_purchase_lines = wallet_purchase_summary_lines(etecsa_estimate, "saldo ETECSA")
+            etecsa_purchase_html = (
+                "<div style='margin-top:12px;padding:12px;background:#edf4fb;border-radius:9px;'>"
+                "<div style='font-size:14px;font-weight:800;color:#183b63;margin-bottom:7px;'>Coste estimado en tu wallet pagando con saldo móvil</div>"
+                + "".join(
+                    f"<div style='font-size:12px;line-height:1.5;color:#35465d;margin:4px 0;'>{html.escape(line)}</div>"
+                    for line in etecsa_purchase_lines
+                )
+                + "</div>"
+            )
+        etecsa_alert_note = (
+            f"<div style='font-size:12px;color:#17633b;font-weight:700;margin:10px 0;'>"
+            f"{len(etecsa_alerts)} oferta(s) por debajo del umbral de equilibrio de "
+            f"{money(ETECSA_PRICE_LIMIT, 2)} saldo/QUSD.</div>"
+            if etecsa_alerts else
+            f"<div style='font-size:12px;color:#617187;margin:10px 0;'>"
+            f"Umbral para competir con el proveedor: {money(ETECSA_PRICE_LIMIT, 2)} saldo/QUSD.</div>"
+        )
+        etecsa_html = (
+            "<div style='margin-top:22px;padding-top:15px;border-top:2px solid #dbe5ef;'>"
+            "<h3 style='font-size:16px;color:#183b63;margin:0 0 9px;'>Resumen del mercado QUSD pagando con saldo móvil ETECSA</h3>"
+            "<div style='font-size:12px;color:#617187;margin-bottom:8px;'>Importes expresados en unidades de saldo móvil, no en CUP.</div>"
+            + etecsa_metrics
+            + etecsa_purchase_html
+            + etecsa_alert_note
+            + "<h4 style='font-size:14px;color:#183b63;margin:16px 0 7px;'>Precios publicados (tramos de 10 unidades)</h4>"
+            + "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='font-size:12px;color:#35465d;'>"
+            + "<tr style='background:#eaf1f8;'><th align='left' style='padding:7px 5px;'>Precio</th><th align='center'>Ofertas</th><th align='right'>Disponible</th></tr>"
+            + etecsa_buckets
+            + "</table>"
+            + "<h4 style='font-size:14px;color:#183b63;margin:16px 0 7px;'>Las tres ofertas ETECSA más baratas</h4>"
+            + "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='border:1px solid #e5eaf0;border-radius:9px;'>"
+            + etecsa_offer_html
+            + "</table></div>"
+        )
+
     count = stats.get("count", 0)
     metrics_html = (
         "<table role='presentation' width='100%' cellpadding='0' cellspacing='0'><tr>"
@@ -708,7 +933,8 @@ def build_message(
         f"<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='border:1px solid #e5eaf0;border-radius:9px;'>{cheapest_html}</table>"
         "<h3 style='font-size:15px;color:#183b63;margin:20px 0 8px;'>Ofertas que sí cumplen tus condiciones</h3>"
         f"<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='border:1px solid #e5eaf0;border-radius:9px;'>{alert_html}</table>"
-        "<div style='padding:15px 0 3px;font-size:12px;line-height:1.5;color:#64748b;'>"
+        + etecsa_html
+        + "<div style='padding:15px 0 3px;font-size:12px;line-height:1.5;color:#64748b;'>"
         "<b>Cómo leer la confianza:</b> son señales públicas (valoraciones, operaciones y verificaciones), no una garantía de honestidad ni de entrega.<br>"
         "<b>Importante:</b> los márgenes son brutos, sin comisiones. El monitor solo observa: no compra, paga, vende ni mueve dinero. Verifica siempre la oferta en QvaPay."
         "</div></td></tr></table></body></html>"
@@ -939,6 +1165,7 @@ def build_price_trend_message(
 
 
 
+
 def main() -> None:
     gmail_password = os.getenv("GMAIL_APP_PASSWORD", "").strip()
     recipient = os.getenv("ALERT_EMAIL", "").strip()
@@ -957,40 +1184,57 @@ def main() -> None:
     if not qva_token or not github_token:
         raise RuntimeError("Falta QVAPAY_API_TOKEN o el token interno del workflow.")
 
-    raw_rows = get_all_offers(qva_token)
-    all_offers = [o for o in (normalize(row) for row in raw_rows) if o and o["uuid"]]
-    stats = market_statistics(all_offers)
+    # Se consultan ambos mercados por separado. La pausa entre ellos mantiene
+    # el ritmo conjunto por debajo del límite público de QvaPay.
+    raw_cup_rows = get_all_offers(qva_token, "BANK_CUP")
+    cup_offers = [o for o in (normalize(row, "BANK_CUP") for row in raw_cup_rows) if o and o["uuid"]]
+    time.sleep(2.5)
+    raw_etecsa_rows = get_all_offers(qva_token, "ETECSA")
+    etecsa_offers = [o for o in (normalize(row, "ETECSA") for row in raw_etecsa_rows) if o and o["uuid"]]
 
-    price_matches = [offer for offer in all_offers if offer["price"] <= PRICE_LIMIT]
-    quantity_matches = [offer for offer in all_offers if offer["available"] >= MIN_AVAILABLE]
-    eligible = [offer for offer in all_offers if meets_buy_filter(offer)]
-    eligible.sort(key=lambda offer: (offer["price"], -offer["available"]))
+    cup_stats = market_statistics(cup_offers)
+    etecsa_stats = market_statistics(
+        etecsa_offers, bucket_step=Decimal("10"), rounding_step=Decimal("5")
+    )
+
+    eligible_cup = [offer for offer in cup_offers if meets_buy_filter(offer, PRICE_LIMIT, MIN_AVAILABLE)]
+    eligible_cup.sort(key=lambda offer: (offer["price"], -offer["available"]))
+    eligible_etecsa = [
+        offer for offer in etecsa_offers
+        if meets_buy_filter(offer, ETECSA_PRICE_LIMIT, MIN_AVAILABLE)
+    ]
+    eligible_etecsa.sort(key=lambda offer: (offer["price"], -offer["available"]))
 
     state, sha = load_state(github_token)
-    known = state.setdefault("offers", {})
-    alerts = [offer for offer in eligible if should_alert(offer, known.get(offer["uuid"]))]
+    known_cup = state.setdefault("offers", {})
+    known_etecsa = state.setdefault("etecsa_offers", {})
+    cup_alerts = [offer for offer in eligible_cup if should_alert(offer, known_cup.get(offer["uuid"]))]
+    etecsa_alerts = [
+        offer for offer in eligible_etecsa
+        if should_alert(offer, known_etecsa.get(offer["uuid"]))
+    ]
     force_market_report = os.getenv("FORCE_MARKET_REPORT", "").lower() == "true"
     send_daily_digest = daily_digest_due(state) or force_market_report
 
-    snapshot_added = record_daily_market_snapshot(state, stats, len(eligible))
+    snapshot_added = record_daily_market_snapshot(state, cup_stats, len(eligible_cup))
     trend_period = due_price_trend_period(state)
 
     print(
-        f"Ofertas leídas: {len(all_offers)} | "
-        f"precio ≤ {money(PRICE_LIMIT, 0)}: {len(price_matches)} | "
-        f"disponibilidad ≥ {money(MIN_AVAILABLE, 0)}: {len(quantity_matches)} | "
-        f"cumplen ambos filtros: {len(eligible)} | "
-        f"alertas nuevas/actualizadas: {len(alerts)} | "
-        f"resumen diario debido: {send_daily_digest} | "
-        f"muestra diaria guardada: {snapshot_added} | "
-        f"informe de tendencia debido: {trend_period is not None}"
+        f"Ofertas CUP: {len(cup_offers)} | elegibles: {len(eligible_cup)} | alertas: {len(cup_alerts)} | "
+        f"ofertas ETECSA: {len(etecsa_offers)} | elegibles: {len(eligible_etecsa)} | alertas: {len(etecsa_alerts)} | "
+        f"resumen diario debido: {send_daily_digest} | tendencia CUP: {trend_period is not None}"
     )
 
     stamp = now_utc()
-    if alerts or send_daily_digest:
+    if cup_alerts or etecsa_alerts or send_daily_digest:
         subject, text_body, html_body = build_message(
-            alerts, stats, all_offers,
-            include_purchase_analysis=(send_daily_digest or force_market_report),
+            cup_alerts,
+            cup_stats,
+            cup_offers,
+            include_purchase_analysis=True,
+            etecsa_stats=etecsa_stats,
+            etecsa_offers=etecsa_offers,
+            etecsa_alerts=etecsa_alerts,
         )
         send_email(gmail_password, recipient, subject, text_body, html_body)
         if send_daily_digest:
@@ -998,18 +1242,29 @@ def main() -> None:
             state["last_market_digest_local_date"] = datetime.now(
                 ZoneInfo(DAILY_DIGEST_TIMEZONE)
             ).date().isoformat()
-        for offer in alerts:
-            known[offer["uuid"]] = {
+
+        for offer in cup_alerts:
+            known_cup[offer["uuid"]] = {
                 "price": str(offer["price"].quantize(Decimal("0.01"))),
                 "available": str(offer["available"].quantize(Decimal("0.01"))),
                 "alerted_at": stamp,
             }
-        if len(known) > 2000:
-            ordered = sorted(known.items(), key=lambda item: item[1].get("alerted_at", ""), reverse=True)
+        for offer in etecsa_alerts:
+            known_etecsa[offer["uuid"]] = {
+                "price": str(offer["price"].quantize(Decimal("0.01"))),
+                "available": str(offer["available"].quantize(Decimal("0.01"))),
+                "alerted_at": stamp,
+            }
+        if len(known_cup) > 2000:
+            ordered = sorted(known_cup.items(), key=lambda item: item[1].get("alerted_at", ""), reverse=True)
             state["offers"] = dict(ordered[:2000])
-        if alerts:
+        if len(known_etecsa) > 2000:
+            ordered = sorted(known_etecsa.items(), key=lambda item: item[1].get("alerted_at", ""), reverse=True)
+            state["etecsa_offers"] = dict(ordered[:2000])
+        if cup_alerts or etecsa_alerts:
             state["last_alert_at"] = stamp
-        state["last_market_count"] = stats["count"]
+        state["last_market_count"] = cup_stats["count"]
+        state["last_etecsa_count"] = etecsa_stats["count"]
 
     if trend_period is not None:
         baseline, current_snapshot = trend_period
@@ -1019,11 +1274,12 @@ def main() -> None:
         send_email(gmail_password, recipient, trend_subject, trend_text, trend_html)
         state["last_market_trend_report_local_date"] = current_snapshot["date"]
 
-    if snapshot_added or alerts or send_daily_digest or trend_period is not None:
+    if snapshot_added or cup_alerts or etecsa_alerts or send_daily_digest or trend_period is not None:
         save_state(github_token, state, sha)
-    if alerts or send_daily_digest or trend_period is not None:
+    if cup_alerts or etecsa_alerts or send_daily_digest or trend_period is not None:
         print(
-            f"Envío completado: {len(alerts)} alerta(s), "
+            f"Envío completado: {len(cup_alerts)} alerta(s) CUP, "
+            f"{len(etecsa_alerts)} alerta(s) ETECSA, "
             f"resumen diario={send_daily_digest}, "
             f"informe de tendencia={trend_period is not None}."
         )
