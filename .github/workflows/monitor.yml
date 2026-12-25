@@ -7,6 +7,11 @@ on:
       - "monitor.py"
       - "tests/**"
       - ".github/workflows/monitor.yml"
+  pull_request:
+    paths:
+      - "monitor.py"
+      - "tests/**"
+      - ".github/workflows/monitor.yml"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
@@ -49,7 +54,10 @@ jobs:
           GMAIL_USER: tiendaelcastillo.recargas@gmail.com
           ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
         run: |
-          if [ -z "$GMAIL_APP_PASSWORD" ] || [ -z "$ALERT_EMAIL" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "El PR ejecuta validación de código y pruebas; no consulta QvaPay ni envía correos."
+          elif [ -z "$GMAIL_APP_PASSWORD" ] || [ -z "$ALERT_EMAIL" ]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Falta configurar GMAIL_APP_PASSWORD y ALERT_EMAIL. El monitor no enviará correos todavía."
           elif [ "${{ inputs.test_email }}" != "true" ] && [ -z "$QVAPAY_API_TOKEN" ]; then
@@ -82,5 +90,6 @@ jobs:
           QUSD_PURCHASE_TARGET: "100"
           QUSD_WITHDRAWAL_FEE: "1"
           DIRECT_USDT_CUP_RATE: ${{ vars.DIRECT_USDT_CUP_RATE || '1200' }}
+          DIRECT_USDT_ETECSA_RATE: ${{ vars.DIRECT_USDT_ETECSA_RATE || '255' }}
           DAILY_DIGEST_TIMEZONE: "America/Havana"
         run: python monitor.py
