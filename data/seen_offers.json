@@ -283,8 +283,8 @@
   },
   "note": "Solo contiene identificadores y datos públicos de ofertas ya notificadas. Nunca guardar tokens ni claves aquí.",
   "last_market_digest_at": "2026-12-25T23:46:39+00:00",
-  "last_alert_at": "2026-12-26T03:25:29+00:00",
-  "last_market_count": 27,
+  "last_alert_at": "2026-12-26T16:32:39+00:00",
+  "last_market_count": 26,
   "last_market_digest_local_date": "2026-12-25",
   "market_price_history": [
     {
@@ -527,7 +527,62 @@
       "price": "250.00",
       "available": "10.00",
       "alerted_at": "2026-12-26T03:25:29+00:00"
+    },
+    "c9d6c935-b9de-487a-9eb9-98c547bedc3d": {
+      "price": "238.20",
+      "available": "20.00",
+      "alerted_at": "2026-12-26T16:32:39+00:00"
+    },
+    "b7143750-46a6-45e6-82ac-9a6d3caee0ee": {
+      "price": "239.95",
+      "available": "14.92",
+      "alerted_at": "2026-12-26T16:32:39+00:00"
+    },
+    "6110fa42-a029-4d15-9fc1-51cb5e0117cf": {
+      "price": "240.00",
+      "available": "20.00",
+      "alerted_at": "2026-12-26T16:32:39+00:00"
+    },
+    "71477f76-040e-4d4b-8408-abdd4f3b10f8": {
+      "price": "240.00",
+      "available": "20.00",
+      "alerted_at": "2026-12-26T16:32:39+00:00"
+    },
+    "02a87670-db62-4e12-817f-873cff4369c8": {
+      "price": "240.00",
+      "available": "10.00",
+      "alerted_at": "2026-12-26T16:32:39+00:00"
+    },
+    "7185f1db-4ba9-4274-815f-7dc5baea7a42": {
+      "price": "240.00",
+      "available": "7.70",
+      "alerted_at": "2026-12-26T16:32:39+00:00"
+    },
+    "3bead51e-a975-4f98-9289-3c5226f4c649": {
+      "price": "240.01",
+      "available": "18.92",
+      "alerted_at": "2026-12-26T16:32:39+00:00"
+    },
+    "42aed9b0-f5f5-4f71-98f3-c9bdad58d0cb": {
+      "price": "245.00",
+      "available": "100.00",
+      "alerted_at": "2026-12-26T16:32:39+00:00"
+    },
+    "370ae13b-2948-4990-a85c-def7dcd374ae": {
+      "price": "248.52",
+      "available": "21.00",
+      "alerted_at": "2026-12-26T16:32:39+00:00"
+    },
+    "0fe83b1c-41f5-4a4f-b607-e15b0959ba06": {
+      "price": "250.00",
+      "available": "26.19",
+      "alerted_at": "2026-12-26T16:32:39+00:00"
+    },
+    "ab5b016a-1592-4c64-94c6-6a874a35c063": {
+      "price": "250.00",
+      "available": "6.00",
+      "alerted_at": "2026-12-26T16:32:39+00:00"
     }
   },
-  "last_etecsa_count": 19
+  "last_etecsa_count": 26
 }
