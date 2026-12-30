@@ -283,8 +283,8 @@
   },
   "note": "Solo contiene identificadores y datos públicos de ofertas ya notificadas. Nunca guardar tokens ni claves aquí.",
   "last_market_digest_at": "2026-12-29T22:23:43+00:00",
-  "last_alert_at": "2026-12-30T02:49:39+00:00",
-  "last_market_count": 23,
+  "last_alert_at": "2026-12-30T09:57:58+00:00",
+  "last_market_count": 25,
   "last_market_digest_local_date": "2026-12-29",
   "market_price_history": [
     {
@@ -849,7 +849,12 @@
       "price": "235.00",
       "available": "8.00",
       "alerted_at": "2026-12-30T02:49:39+00:00"
+    },
+    "46852c59-cf83-4caa-95ae-8173013e6460": {
+      "price": "234.92",
+      "available": "30.01",
+      "alerted_at": "2026-12-30T09:57:58+00:00"
     }
   },
-  "last_etecsa_count": 17
+  "last_etecsa_count": 16
 }
