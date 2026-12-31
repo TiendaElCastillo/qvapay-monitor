@@ -282,10 +282,10 @@
     }
   },
   "note": "Solo contiene identificadores y datos públicos de ofertas ya notificadas. Nunca guardar tokens ni claves aquí.",
-  "last_market_digest_at": "2026-12-30T22:51:41+00:00",
-  "last_alert_at": "2026-12-31T18:12:06+00:00",
+  "last_market_digest_at": "2026-12-31T23:33:13+00:00",
+  "last_alert_at": "2026-12-31T23:33:13+00:00",
   "last_market_count": 33,
-  "last_market_digest_local_date": "2026-12-30",
+  "last_market_digest_local_date": "2026-12-31",
   "market_price_history": [
     {
       "date": "2026-12-04",
@@ -454,9 +454,17 @@
       "min": "1321.773735076748152359295054",
       "median": "1374.999999999999885057471264",
       "weighted": "1399.723401377222924294341482"
+    },
+    {
+      "date": "2026-12-31",
+      "count": 33,
+      "eligible_count": 0,
+      "min": "1264",
+      "median": "1354.838709677419354838709677",
+      "weighted": "1381.984294059324481183437406"
     }
   ],
-  "last_market_trend_report_local_date": "2026-12-26",
+  "last_market_trend_report_local_date": "2026-12-31",
   "etecsa_offers": {
     "3df1a5b6-5086-4a0f-b49b-99fd68ba166f": {
       "price": "239.00",
@@ -914,9 +922,9 @@
       "alerted_at": "2026-12-31T10:41:36+00:00"
     },
     "a17ac0b1-7be1-4a47-9585-dd42cda42a02": {
-      "price": "234.00",
-      "available": "10.00",
-      "alerted_at": "2026-12-31T18:12:06+00:00"
+      "price": "233.00",
+      "available": "7.90",
+      "alerted_at": "2026-12-31T23:33:13+00:00"
     },
     "d3b5166a-1ea9-45b2-93d7-bcdaffcd9524": {
       "price": "235.00",
@@ -937,6 +945,16 @@
       "price": "239.99",
       "available": "50.00",
       "alerted_at": "2026-12-31T18:12:06+00:00"
+    },
+    "19a8428e-00c7-4eeb-a2e1-7c16246fbd96": {
+      "price": "230.00",
+      "available": "40.90",
+      "alerted_at": "2026-12-31T23:33:13+00:00"
+    },
+    "c5a26cf9-74aa-478e-870a-5578be675da6": {
+      "price": "234.99",
+      "available": "50.00",
+      "alerted_at": "2026-12-31T23:33:13+00:00"
     }
   },
   "last_etecsa_count": 15
