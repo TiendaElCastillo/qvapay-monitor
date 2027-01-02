@@ -283,8 +283,8 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(estimate["net_usdt"], Decimal("98.800"))
         self.assertEqual(estimate["total_cost"], Decimal("119600"))
         self.assertEqual(estimate["effective_rate"], Decimal("119600") / Decimal("98.8"))
-        self.assertEqual(estimate["direct_cost"], Decimal("118560.0000"))
-        self.assertEqual(estimate["difference"], Decimal("1040.0000"))
+        self.assertEqual(estimate["direct_cost"], Decimal("118560.000"))
+        self.assertEqual(estimate["difference"], Decimal("1040.000"))
         lines = monitor.wallet_purchase_summary_lines(estimate)
         self.assertTrue(any("comprar USDT directamente" in line for line in lines))
 
