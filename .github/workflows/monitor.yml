@@ -89,6 +89,7 @@ jobs:
           QUSD_MIN_AVAILABLE: "5"
           QUSD_PURCHASE_TARGET: "100"
           QUSD_WITHDRAWAL_FEE: "1"
+          QUSD_P2P_FEE_RATE: ${{ vars.QUSD_P2P_FEE_RATE || '0.002' }}
           DIRECT_USDT_CUP_RATE: ${{ vars.DIRECT_USDT_CUP_RATE || '1200' }}
           DIRECT_USDT_ETECSA_RATE: ${{ vars.DIRECT_USDT_ETECSA_RATE || '255' }}
           DAILY_DIGEST_TIMEZONE: "America/Havana"
