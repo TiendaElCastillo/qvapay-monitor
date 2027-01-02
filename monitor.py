@@ -30,14 +30,21 @@ PRICE_LIMIT = Decimal(os.getenv("QUSD_PRICE_LIMIT", "1125"))
 MIN_AVAILABLE = Decimal(os.getenv("QUSD_MIN_AVAILABLE", "5"))
 QUSD_PURCHASE_TARGET = Decimal(os.getenv("QUSD_PURCHASE_TARGET", "100"))
 QUSD_WITHDRAWAL_FEE = Decimal(os.getenv("QUSD_WITHDRAWAL_FEE", "1"))
+# Estimación de fee P2P descontado antes de acreditar QUSD al comprador.
+# Configura 0 si la cuenta que recibe el QUSD está exenta (Golden Check).
+# En las operaciones reales siempre prevalecen gross_amount, fee y amount de QvaPay.
+QUSD_P2P_FEE_RATE = Decimal(os.getenv("QUSD_P2P_FEE_RATE", "0.002"))
 # Tarifas manuales de compra directa de USDT al proveedor.
 DIRECT_USDT_CUP_RATE = Decimal(os.getenv("DIRECT_USDT_CUP_RATE", "1200"))
 DIRECT_USDT_ETECSA_RATE = Decimal(os.getenv("DIRECT_USDT_ETECSA_RATE", "255"))
-# Umbral ETECSA de equilibrio: 100 QUSD cuestan como máximo 99 USDT netos
-# al precio directo del proveedor (se descuenta 1 QUSD de retiro).
+# Umbral ETECSA de equilibrio tras fee P2P estimado y fee de retiro.
 ETECSA_PRICE_LIMIT = Decimal(os.getenv(
     "QUSD_ETECSA_PRICE_LIMIT",
-    str(DIRECT_USDT_ETECSA_RATE * (QUSD_PURCHASE_TARGET - QUSD_WITHDRAWAL_FEE) / QUSD_PURCHASE_TARGET),
+    str(DIRECT_USDT_ETECSA_RATE * (
+        QUSD_PURCHASE_TARGET
+        - QUSD_PURCHASE_TARGET * QUSD_P2P_FEE_RATE
+        - QUSD_WITHDRAWAL_FEE
+    ) / QUSD_PURCHASE_TARGET),
 ))
 PAGE_SIZE = 100
 MAX_PAGES_PER_SCAN = 20  # deja margen bajo el límite de 25 consultas/min de QvaPay
@@ -280,22 +287,26 @@ def estimate_wallet_purchase(
     withdrawal_fee: Decimal = QUSD_WITHDRAWAL_FEE,
     direct_rate: Decimal | None = DIRECT_USDT_CUP_RATE,
     currency: str = "CUP",
+    p2p_fee_rate: Decimal = QUSD_P2P_FEE_RATE,
 ) -> dict[str, Any]:
     """
-    Estima reunir el objetivo de QUSD con las ofertas visibles más baratas.
-    Las ofertas flexibles admiten compras parciales sujetas a sus límites;
-    las fijas solo se cuentan si se puede tomar el importe completo.
+    Estima reunir una cantidad BRUTA de QUSD con las ofertas visibles más baratas.
+    El fee P2P se descuenta antes de acreditar el QUSD al comprador y el fee
+    de retiro después. La tasa P2P es configurable y solo una aproximación:
+    para contabilidad real prevalecen los importes devueltos por QvaPay.
     """
     if target <= 0:
         raise ValueError("El objetivo de compra debe ser mayor que cero.")
-    if withdrawal_fee < 0 or withdrawal_fee >= target:
-        raise ValueError("La comisión debe ser igual o mayor que cero y menor que el objetivo.")
+    if withdrawal_fee < 0:
+        raise ValueError("La comisión de retiro no puede ser negativa.")
+    if p2p_fee_rate < 0 or p2p_fee_rate >= 1:
+        raise ValueError("La comisión P2P debe estar entre cero y menos del 100%.")
     if direct_rate is not None and direct_rate <= 0:
         raise ValueError("La referencia directa de USDT debe ser mayor que cero.")
 
-    net_usdt = target - withdrawal_fee
     remaining = target
     total_cost = Decimal("0")
+    p2p_fee = Decimal("0")
     allocations: list[dict[str, Any]] = []
 
     ordered = sorted(offers, key=lambda item: (item["price"], -item["available"]))
@@ -320,11 +331,16 @@ def estimate_wallet_purchase(
                 continue
 
         cost = quantity * price
+        fee = quantity * p2p_fee_rate
+        credited = quantity - fee
         total_cost += cost
+        p2p_fee += fee
         remaining -= quantity
         allocations.append({
             "username": offer.get("username", "Vendedor"),
             "quantity": quantity,
+            "p2p_fee": fee,
+            "credited": credited,
             "price": price,
             "cost": cost,
         })
@@ -333,17 +349,22 @@ def estimate_wallet_purchase(
 
     filled = target - remaining
     complete = remaining == 0
-    effective_rate = total_cost / net_usdt if complete else None
-    direct_cost = net_usdt * direct_rate if complete and direct_rate is not None else None
+    net_qusd = filled - p2p_fee
+    net_usdt = max(Decimal("0"), net_qusd - withdrawal_fee)
+    effective_rate = total_cost / net_usdt if complete and net_usdt > 0 else None
+    direct_cost = net_usdt * direct_rate if complete and direct_rate is not None and net_usdt > 0 else None
     difference = total_cost - direct_cost if direct_cost is not None else None
 
     return {
         "complete": complete,
         "target": target,
-        "fee": withdrawal_fee,
-        "net_usdt": net_usdt,
         "filled": filled,
         "remaining": remaining,
+        "p2p_fee_rate": p2p_fee_rate,
+        "p2p_fee": p2p_fee,
+        "net_qusd": net_qusd,
+        "fee": withdrawal_fee,
+        "net_usdt": net_usdt,
         "total_cost": total_cost,
         "effective_rate": effective_rate,
         "direct_rate": direct_rate,
@@ -361,23 +382,26 @@ def wallet_purchase_summary_lines(
     unit = currency
     rate_unit = f"{currency}/USDT"
     lines = [
-        f"Objetivo de compra: {money(estimate['target'], 2)} QUSD.",
+        f"Compra bruta prevista: {money(estimate['target'], 2)} QUSD.",
+        f"Comisión P2P estimada ({money(estimate['p2p_fee_rate'] * Decimal('100'), 2)}%): "
+        f"{money(estimate['p2p_fee'], 2)} QUSD.",
+        f"QUSD netos acreditados estimados: {money(estimate['net_qusd'], 2)} QUSD.",
         f"Comisión de retiro: {money(estimate['fee'], 2)} QUSD.",
-        f"Recibirías en tu wallet: {money(estimate['net_usdt'], 2)} USDT netos.",
+        f"USDT netos estimados en tu wallet: {money(estimate['net_usdt'], 2)} USDT.",
     ]
 
     if not estimate["complete"]:
         lines += [
-            f"Cantidad compatible encontrada: {money(estimate['filled'], 2)} de "
+            f"Cantidad bruta compatible encontrada: {money(estimate['filled'], 2)} de "
             f"{money(estimate['target'], 2)} QUSD.",
             f"Coste estimado de esa cantidad: {money(estimate['total_cost'])} {unit}.",
-            f"No hay ofertas compatibles suficientes para completar los {money(estimate['target'], 2)} QUSD; "
+            f"No hay ofertas compatibles suficientes para completar los {money(estimate['target'], 2)} QUSD brutos; "
             "no se calcula un precio final por USDT.",
         ]
         return lines
 
     lines += [
-        f"Coste total estimado por los {money(estimate['target'], 2)} QUSD: {money(estimate['total_cost'])} {unit}.",
+        f"Coste total estimado por los {money(estimate['target'], 2)} QUSD brutos: {money(estimate['total_cost'])} {unit}.",
         f"Precio efectivo en tu wallet: {money(estimate['effective_rate'])} {rate_unit} por cada USDT neto.",
     ]
 

@@ -4,7 +4,7 @@ Monitor **solo de lectura** que consulta por separado los dos mercados de venta 
 - Transferencia bancaria en CUP (`type=sell`, `coin=BANK_CUP`).
 - Saldo móvil ETECSA (`type=sell`, `coin=ETECSA`).
 
-El correo diario presenta primero CUP y, debajo, el mismo resumen para ETECSA. También compara cuánto cuesta conseguir 99 USDT netos en la wallet con cada mercado P2P o comprándolos directamente al proveedor.
+El correo diario presenta primero CUP y, debajo, el mismo resumen para ETECSA. También compara el coste estimado de los USDT netos que llegarían a la wallet tras las comisiones P2P y de retiro; las operaciones reales prevalecen.
 
 ## Formato del correo
 El correo prioriza una conclusión fácil de leer y separa los importes de cada mercado:
@@ -26,10 +26,10 @@ Está diseñado para pantallas de móvil y evita una tabla ancha.
 - Incluye todos los tramos de precio del mercado redondeados a 25 CUP, y los promedios/mediana redondeados a 10 CUP.
 - Si no hay ofertas que cumplan los dos filtros, envía un resumen diario del mercado a partir de las **18:00 (6:00 p. m.) en la zona `America/Havana`**. Las alertas de ofertas nuevas o mejoradas que cumplan los filtros siguen enviándose en cuanto se detectan; esos avisos no desplazan el resumen diario.
 - Desde las 18:00 guarda una fotografía diaria del precio mínimo, mediana y promedio ponderado. Cada **5 días**, el primer ciclo disponible envía un correo independiente con cuánto subió o bajó cada indicador (CUP/QUSD y porcentaje), cuántas ofertas cumplen el filtro y una orientación para decidir si conviene revisar el límite. El límite no se modifica automáticamente.
-- Cada correo de mercado incluye una estimación para comprar **100 QUSD**, retirar con una comisión de **1 QUSD** y recibir **99 USDT netos** en la wallet. Calcula el coste acumulado de las ofertas compatibles más baratas respetando si son fijas o flexibles.
-- Para CUP compara el resultado con comprar directamente 99 USDT al proveedor por **1.200 CUP/USDT** (`DIRECT_USDT_CUP_RATE`).
+- Cada correo de mercado estima una compra **bruta de 100 QUSD**. Descuenta una comisión P2P configurable antes de acreditar el QUSD y después la comisión de retiro de **1 QUSD**. Con el valor inicial de 0,20%, el ejemplo produce 99,80 QUSD acreditados y 98,80 USDT netos; es una simulación, no un registro de operación real.
+- Para CUP compara el coste con comprar directamente la misma cantidad neta de USDT al proveedor por **1.200 CUP/USDT** (`DIRECT_USDT_CUP_RATE`).
 - Para ETECSA hace la misma cuenta usando la tarifa directa del proveedor de **255 unidades de saldo móvil por USDT** (`DIRECT_USDT_ETECSA_RATE`).
-- El umbral automático de alerta ETECSA se calcula para que el coste de 100 QUSD, después de perder 1 QUSD en el retiro, no supere el coste de comprar 99 USDT al proveedor: inicialmente **252,45 unidades de saldo por QUSD**. Sigue exigiendo al menos 5 QUSD disponibles.
+- El umbral automático de alerta ETECSA incorpora el fee P2P estimado y el fee de retiro: inicialmente **251,94 unidades de saldo por QUSD** con fee P2P de 0,20%. Sigue exigiendo al menos 5 QUSD disponibles.
 - Al final convierte la referencia ETECSA a CUP usando la relación entre las dos tarifas de tu proveedor (**1.200 CUP / 255 de saldo**). Así compara ambos mercados en una unidad común, dejando claro que es una equivalencia derivada de tu proveedor y no una tasa oficial de cambio.
 - Si las ofertas actuales no permiten completar los 100 QUSD respetando los importes fijos/flexibles, el correo indica que no puede calcular un precio final, en lugar de extrapolar el faltante. La estimación es una fotografía del mercado y puede cambiar antes de realizar las órdenes.
 
@@ -42,6 +42,9 @@ Clasificación orientativa:
 - En los demás casos: **historial limitado / extrema precaución**.
 
 Esta clasificación es una heurística, no una garantía de honestidad ni de que la operación vaya a completarse. Los campos ausentes se consideran no confirmados.
+
+### Precisión de comisiones
+QvaPay documenta un fee P2P variable y devuelve `gross_amount`, `fee` y `amount` neto. La tasa del monitor es solo una hipótesis configurable. Para contabilidad, registra los valores reales de la operación y no vuelvas a restar una comisión que ya esté descontada del campo neto.
 
 ## Qué NO hace
 No compra, no toma ofertas, no vende, no marca pagos, no retira QUSD, no envía fondos a wallets y no interactúa con Central One. El permiso de QvaPay debe ser exclusivamente `p2p:read`.
@@ -63,6 +66,7 @@ Para comparar el coste de QUSD con tu compra directa de USDT, abre **Settings �
 |---|---:|---|
 | `DIRECT_USDT_CUP_RATE` | `1200` | CUP que pagas por cada USDT al proveedor mediante transferencia. |
 | `DIRECT_USDT_ETECSA_RATE` | `255` | Unidades de saldo móvil que pagas por cada USDT al proveedor. Actualízalo cuando cambie esa tarifa. |
+| `QUSD_P2P_FEE_RATE` | `0.002` | Comisión P2P estimada (0,20%) antes de acreditar QUSD. Usa `0` si tu cuenta está exenta Golden Check. La comisión real devuelta por QvaPay prevalece. |
 
 El objetivo de compra y la comisión de retirada están configurados por defecto en 100 QUSD y 1 QUSD; no requieren secretos adicionales.
 
