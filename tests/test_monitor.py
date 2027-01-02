@@ -109,7 +109,7 @@ class MonitorTests(unittest.TestCase):
             plain.index("COSTE PARA RECIBIR USDT EN TU WALLET"),
             plain.index("RESUMEN DEL MERCADO QUSD / SALDO MÓVIL ETECSA")
         )
-        self.assertIn("98,80 USDT netos", plain)
+        self.assertIn("USDT netos estimados en tu wallet: 98,80 USDT", plain)
         self.assertIn("Compra directa del proveedor", plain)
         self.assertIn("COMPARACIÓN GENERAL: PAGAR EN CUP O CON SALDO MÓVIL", plain)
         self.assertIn("Resumen del mercado QUSD pagando con saldo móvil ETECSA", html_body)
@@ -334,7 +334,7 @@ class MonitorTests(unittest.TestCase):
             [], stats, [offer], include_purchase_analysis=True
         )
         self.assertIn("COSTE PARA RECIBIR USDT EN TU WALLET", plain)
-        self.assertIn("98,80 USDT netos", plain)
+        self.assertIn("USDT netos estimados en tu wallet: 98,80 USDT", plain)
         self.assertIn("Precio efectivo en tu wallet", plain)
         self.assertIn("Coste estimado para recibir USDT en tu wallet", body)
         self.assertIn("MEJOR OPCIÓN", plain)
