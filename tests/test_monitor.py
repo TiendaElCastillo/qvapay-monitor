@@ -109,7 +109,7 @@ class MonitorTests(unittest.TestCase):
             plain.index("COSTE PARA RECIBIR USDT EN TU WALLET"),
             plain.index("RESUMEN DEL MERCADO QUSD / SALDO MÓVIL ETECSA")
         )
-        self.assertIn("99,00 USDT netos", plain)
+        self.assertIn("98,80 USDT netos", plain)
         self.assertIn("Compra directa del proveedor", plain)
         self.assertIn("COMPARACIÓN GENERAL: PAGAR EN CUP O CON SALDO MÓVIL", plain)
         self.assertIn("Resumen del mercado QUSD pagando con saldo móvil ETECSA", html_body)
@@ -278,13 +278,35 @@ class MonitorTests(unittest.TestCase):
 
         self.assertTrue(estimate["complete"])
         self.assertEqual(estimate["filled"], Decimal("100"))
-        self.assertEqual(estimate["net_usdt"], Decimal("99"))
+        self.assertEqual(estimate["p2p_fee"], Decimal("0.200"))
+        self.assertEqual(estimate["net_qusd"], Decimal("99.800"))
+        self.assertEqual(estimate["net_usdt"], Decimal("98.800"))
         self.assertEqual(estimate["total_cost"], Decimal("119600"))
-        self.assertEqual(estimate["effective_rate"], Decimal("119600") / Decimal("99"))
-        self.assertEqual(estimate["direct_cost"], Decimal("118800"))
-        self.assertEqual(estimate["difference"], Decimal("800"))
+        self.assertEqual(estimate["effective_rate"], Decimal("119600") / Decimal("98.8"))
+        self.assertEqual(estimate["direct_cost"], Decimal("118560.0000"))
+        self.assertEqual(estimate["difference"], Decimal("1040.0000"))
         lines = monitor.wallet_purchase_summary_lines(estimate)
         self.assertTrue(any("comprar USDT directamente" in line for line in lines))
+
+    def test_golden_check_exemption_can_be_configured_as_zero_p2p_fee(self):
+        offer = monitor.normalize(sample_offer(
+            amount="100", receive="120000", available="100"
+        ))
+        offer["kind"] = "flexible"
+        offer["order_min"] = Decimal("1")
+        offer["order_max"] = Decimal("100")
+        estimate = monitor.estimate_wallet_purchase(
+            [offer], direct_rate=Decimal("1200"), p2p_fee_rate=Decimal("0")
+        )
+        self.assertEqual(estimate["p2p_fee"], Decimal("0"))
+        self.assertEqual(estimate["net_qusd"], Decimal("100"))
+        self.assertEqual(estimate["net_usdt"], Decimal("99"))
+
+    def test_p2p_fee_rate_rejects_invalid_values(self):
+        with self.assertRaises(ValueError):
+            monitor.estimate_wallet_purchase([], p2p_fee_rate=Decimal("-0.01"))
+        with self.assertRaises(ValueError):
+            monitor.estimate_wallet_purchase([], p2p_fee_rate=Decimal("1"))
 
     def test_wallet_estimate_does_not_assume_fixed_offers_can_be_split(self):
         fixed = monitor.normalize(sample_offer(
@@ -312,7 +334,7 @@ class MonitorTests(unittest.TestCase):
             [], stats, [offer], include_purchase_analysis=True
         )
         self.assertIn("COSTE PARA RECIBIR USDT EN TU WALLET", plain)
-        self.assertIn("99,00 USDT netos", plain)
+        self.assertIn("98,80 USDT netos", plain)
         self.assertIn("Precio efectivo en tu wallet", plain)
         self.assertIn("Coste estimado para recibir USDT en tu wallet", body)
         self.assertIn("MEJOR OPCIÓN", plain)
